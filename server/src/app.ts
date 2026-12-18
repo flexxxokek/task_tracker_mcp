@@ -1,22 +1,21 @@
 import type { Hono } from 'hono';
 import type { TrackerConfig } from './config.js';
 import { createLogger, type Logger } from './logger.js';
-import { EventBus } from './events.js';
-import { TaskStore } from './storage/store.js';
-import { ToolsRegistry } from './storage/tools-registry.js';
-import { TrackerService } from './core/service.js';
-import { RecurringScheduler } from './storage/recurring.js';
+import { WorkspaceManager } from './workspaces.js';
 import { createHttpApp } from './api/http.js';
+import type { WorkspaceRuntime } from './workspace.js';
 
 export interface TrackerApp {
   config: TrackerConfig;
   logger: Logger;
   app: Hono;
-  store: TaskStore;
-  toolsRegistry: ToolsRegistry;
-  service: TrackerService;
-  scheduler: RecurringScheduler;
-  bus: EventBus;
+  workspaces: WorkspaceManager;
+  /** Default workspace accessors, kept for callers of the single-workspace API (tests, scripts). */
+  readonly store: WorkspaceRuntime['store'];
+  readonly toolsRegistry: WorkspaceRuntime['toolsRegistry'];
+  readonly service: WorkspaceRuntime['service'];
+  readonly scheduler: WorkspaceRuntime['scheduler'];
+  readonly bus: WorkspaceRuntime['bus'];
   start(): Promise<void>;
   stop(): Promise<void>;
 }
@@ -30,92 +29,52 @@ export interface CreateTrackerAppOptions {
   schedulerEnabled?: boolean;
 }
 
-/** Wire the store, tools registry, service, scheduler, HTTP API and SSE together. */
+/** Wire the workspace manager (stores, registries, services, schedulers) with HTTP API, SSE and MCP. */
 export function createTrackerApp(options: CreateTrackerAppOptions): TrackerApp {
   const { config } = options;
   const logger = options.logger ?? createLogger(config.logLevel);
   const now = options.now ?? (() => new Date());
-  const bus = new EventBus();
-  const store = new TaskStore({
-    tasksDir: config.tasksDir,
-    itemsPrivateMode: config.itemsPrivateMode,
+  const manager = new WorkspaceManager({
+    config,
     logger,
     now,
+    schedulerEnabled: options.schedulerEnabled !== false,
+    schedulerIntervalMs: options.schedulerIntervalMs,
   });
-  const toolsRegistry = new ToolsRegistry({
-    tasksDir: config.tasksDir,
-    projectDir: config.projectDir,
-    maxAgeHours: config.snapshotMaxAgeHours,
-    logger,
-    now,
-  });
-  const service = new TrackerService({
-    store,
-    toolsRegistry,
-    projectDir: config.projectDir,
-    tasksDir: config.tasksDir,
-    similarityThreshold: config.similarityThreshold,
-    maxAttachmentBytes: config.maxAttachmentBytes,
-    logger,
-    now,
-  });
-  const scheduler = new RecurringScheduler({
-    store,
-    tasksDir: config.tasksDir,
-    snapshotPathDisplay: toolsRegistry.getSnapshotPathDisplay(),
-    logger,
-    now,
-    intervalMs: options.schedulerIntervalMs,
-  });
-
-  store.onEvent((event) => {
-    if (event.type === 'task.deleted') {
-      bus.publish('task.deleted', { id: event.id });
-    } else if (event.type === 'invalid.changed') {
-      bus.publish('task.updated', { invalid: true });
-    } else {
-      bus.publish(event.type, { task: service.buildTaskView(event.task) });
-    }
-  });
-  toolsRegistry.onEvent((kind) => {
-    bus.publish('snapshot.updated', { kind, overview: toolsRegistry.getOverview() });
-  });
-
   const app = createHttpApp({
-    service,
-    bus,
-    scheduler,
+    workspaces: manager,
     logger,
     agentToken: config.agentToken,
     allowedOrigins: config.allowedOrigins,
     webDistDir: config.webDistDir,
-    tasksDir: config.tasksDir,
   });
-
-  let started = false;
+  const defaultRuntime = (): WorkspaceRuntime => manager.getDefaultRuntime();
 
   return {
     config,
     logger,
     app,
-    store,
-    toolsRegistry,
-    service,
-    scheduler,
-    bus,
+    workspaces: manager,
+    get store() {
+      return defaultRuntime().store;
+    },
+    get toolsRegistry() {
+      return defaultRuntime().toolsRegistry;
+    },
+    get service() {
+      return defaultRuntime().service;
+    },
+    get scheduler() {
+      return defaultRuntime().scheduler;
+    },
+    get bus() {
+      return defaultRuntime().bus;
+    },
     async start(): Promise<void> {
-      if (started) return;
-      started = true;
-      await store.init();
-      await toolsRegistry.init();
-      await store.startWatching();
-      await toolsRegistry.startWatching();
-      if (options.schedulerEnabled !== false) await scheduler.start();
+      await manager.init();
     },
     async stop(): Promise<void> {
-      scheduler.stop();
-      await store.stopWatching();
-      await toolsRegistry.stopWatching();
+      await manager.stop();
     },
   };
 }

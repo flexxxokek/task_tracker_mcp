@@ -16,10 +16,11 @@
 ## Возможности
 
 - **Один процесс, один порт** (`127.0.0.1:4317` по умолчанию): веб-интерфейс, HTTP API, SSE и MCP (streamable HTTP) в одном Node-процессе.
+- **Workspace**: задачи делятся по workspace (проектам); при открытии — страница выбора workspace с историей недавних, по умолчанию открывается предыдущий workspace (если он есть). Workspace можно добавить из интерфейса по пути к папке или одним кликом из списка workspace DeepSeek Harness. У каждого workspace свои `tasks/`, снимок инструментов, планировщик и SSE.
 - **Канбан**: колонки Inbox → Todo → In Progress → Review → Blocked → Done, drag-and-drop с сохранением `order`, быстрое добавление, фильтры по тегам и доступу ИИ, поиск, панель «Сейчас в работе» с живой лентой журнала, бейджи Review/Blocked, выделение карточек и массовое переключение флага «Может выполнять ИИ».
 - **Окно карточки**: редактирование заголовка, markdown-описания с предпросмотром, приоритета, тегов, `godot_refs`, критериев, переключатель `ai_allowed`, подсказки по инструментам (3 слоя), журнал, вложения с галереей и лайтбоксом, действия Review («Принять» / «Вернуть с комментарием») и Blocked («Ответить и вернуть в Todo»).
 - **Страница «Инструменты»**: снимок `tools-snapshot.json` с индикатором свежести и ошибками валидации, пометки `tools-config.yaml`, редактор `tag_rules`, список «Нет в снимке», статус планировщика.
-- **MCP-инструменты** (11 штук): `claim_next_task`, `list_tasks`, `get_task`, `create_task`, `add_note`, `check_criterion`, `attach`, `submit_for_review`, `block_task`, `get_tools_overview`, `validate_tools_snapshot`.
+- **MCP-инструменты** (12 штук): `list_workspaces`, `claim_next_task`, `list_tasks`, `get_task`, `create_task`, `add_note`, `check_criterion`, `attach`, `submit_for_review`, `block_task`, `get_tools_overview`, `validate_tools_snapshot`. Все инструменты принимают необязательный параметр `workspace`; без него используется активный workspace, выбранный человеком в интерфейсе.
 - **Скрытые задачи**: задачи с `ai_allowed = false` полностью невидимы агенту (тот же ответ «задача не найдена», что и для несуществующего id). Опционально файлы таких задач автоматически переносятся в `tasks/items-private/`.
 - **Реальное время**: SSE-события `task.created|updated|deleted`, `snapshot.updated`; ручные правки файлов подхватываются chokidar.
 - **Надёжность**: один мьютекс на запись, атомарная запись через временный файл, защита от дублей id после git merge, невалидные файлы показываются в UI с ошибкой, но не выдаются агенту и не перезаписываются.
@@ -38,6 +39,8 @@ npm start
 
 `npm start` собирает `shared`, `server`, `web` и DSH-бандл, затем запускает сервер на `http://127.0.0.1:4317`. По умолчанию `tracker.config.json` указывает `PROJECT_DIR: "./example"` — демонстрационный проект с примерами задач, снимком инструментов и конфигом. Откройте `http://127.0.0.1:4317` в браузере.
 
+Если настроен один workspace, он открывается сразу (как раньше). Если workspace несколько, при первом запуске показывается страница выбора workspace, а дальше по умолчанию открывается предыдущий workspace; вернуться к выбору можно кнопкой с именем workspace в шапке доски. Подробнее — раздел [«Workspace»](#workspace).
+
 Чтобы подключить свой проект игры, укажите путь в `tracker.config.json`:
 
 ```json
@@ -53,30 +56,74 @@ npm start
 }
 ```
 
-Относительные пути в `tracker.config.json` считаются от папки файла. Переменные окружения (`PROJECT_DIR`, `TASKS_DIR`, `HOST`, `PORT`, `AGENT_TOKEN`, `SNAPSHOT_MAX_AGE_HOURS`, `SIMILARITY_THRESHOLD`, `ITEMS_PRIVATE_MODE`, `MAX_ATTACHMENT_MB`, `ALLOWED_ORIGINS`, `LOG_LEVEL`, `WEB_DIST_DIR`, `TRACKER_CONFIG`) перекрывают файл.
+Несколько workspace задаются в том же файле массивом `WORKSPACES` (если он не указан, используется один workspace из `PROJECT_DIR`/`TASKS_DIR` с id `default`):
+
+```json
+{
+  "WORKSPACES": [
+    { "id": "example", "name": "Example game", "projectDir": "./example" },
+    { "projectDir": "/path/to/godot-game", "name": "Godot Game" },
+    {
+      "id": "notes",
+      "name": "Заметки",
+      "projectDir": "/home/me/notes",
+      "tasksDir": "/home/me/notes/tasks",
+      "itemsPrivateMode": true
+    }
+  ],
+  "DEFAULT_WORKSPACE": "example"
+}
+```
+
+Относительные пути в `tracker.config.json` считаются от папки файла. Переменные окружения (`WORKSPACES` (JSON-массив), `WORKSPACES_FILE`, `DEFAULT_WORKSPACE`, `STATE_FILE`, `DSH_WORKSPACES_FILE`, а также `PROJECT_DIR`, `TASKS_DIR`, `HOST`, `PORT`, `AGENT_TOKEN`, `SNAPSHOT_MAX_AGE_HOURS`, `SIMILARITY_THRESHOLD`, `ITEMS_PRIVATE_MODE`, `MAX_ATTACHMENT_MB`, `ALLOWED_ORIGINS`, `LOG_LEVEL`, `WEB_DIST_DIR`, `TRACKER_CONFIG`) перекрывают файл.
 
 - `TASKS_DIR` по умолчанию `<PROJECT_DIR>/tasks`; может лежать вне рабочей зоны агента (тогда доступ к задачам только через MCP).
-- `ITEMS_PRIVATE_MODE=true` включает отдельную папку `items/…` → `items-private/`: при снятии флага `ai_allowed` файл автоматически переносится туда (и возвращается обратно при включении флага).
+- `ITEMS_PRIVATE_MODE=true` включает отдельную папку `items/…` → `items-private/`: при снятии флага `ai_allowed` файл автоматически переносится туда (и возвращается обратно при включении флага). Может быть переопределён для отдельного workspace в `WORKSPACES[].itemsPrivateMode`.
+- `DEFAULT_WORKSPACE` — id workspace по умолчанию (первый из `WORKSPACES`, если не указан).
+- `STATE_FILE` — файл состояния (активный workspace, история открытий, workspace, добавленные из UI). По умолчанию `<папка tracker.config.json>/.task-tracker-state.json` (в git не коммитится).
+- `DSH_WORKSPACES_FILE` — файл хранилища workspace DeepSeek Harness (по умолчанию `~/.dsh/storages/workspace.json`), из которого страница выбора workspace показывает подсказки «Из DeepSeek Harness». Читается только для подсказок, ничего не импортируется автоматически.
 - `AGENT_TOKEN` — если задан, `/mcp` требует `Authorization: Bearer <токен>`; HTTP API и веб-интерфейс токеном не защищаются (это локальный human-доступ).
 - `ALLOWED_ORIGINS` — дополнительные origin через запятую для CORS. Всегда разрешены loopback-origin'ы (`http://127.0.0.1:*`, `http://localhost:*`, `[::1]`) и origin Desktop-версии DeepSeek Harness `dsh-app://app` (Electron-окно DSH грузится с кастомной схемы `dsh-app`, а не с http-адреса).
 
+## Workspace
+
+Задачи делятся по workspace — это отдельные проекты (папки), у каждого свой `tasks/`:
+
+```
+<projectDir workspace>/tasks/
+  items/ … items-private/ … attachments/ … tools-snapshot.json … tools-config.yaml … recurring.yaml
+```
+
+**Страница выбора workspace** — первая страница трекера (и в браузере, и внутри DeepSeek Harness):
+
+- **Недавние workspace** — история открытий (хранится на сервере в `STATE_FILE`, общая для браузера и DSH), с временем последнего открытия и счётчиками задач по статусам.
+- **Остальные workspace** (или «Все workspace») — все доступные workspace: имя, id, путь, счётчики Todo / В работе / Review / Blocked / ошибок.
+- **Добавить workspace** — ввести путь к папке проекта (и необязательное имя): трекер создаст/подключит `<папка>/tasks` и запомнит workspace. Рядом — подсказки **«Из DeepSeek Harness»**: список workspace из DSH, которые ещё не добавлены; клик добавляет и открывает нужный. Добавленные из UI workspace можно убрать из списка (файлы на диске не удаляются); workspace из `tracker.config.json` защищены от удаления из UI.
+- **«Открывать последний workspace сразу при запуске»** (включено по умолчанию) — если в истории есть предыдущий workspace, трекер открывает его доску сразу, минуя страницу выбора. Если выключить, при каждом запуске показывается страница выбора. Если workspace всего один, он открывается сразу в любом случае.
+
+В шапке доски есть кнопка с именем workspace — возврат к странице выбора. При открытии workspace он становится **активным**: именно с ним работают MCP-инструменты, если агент не передал параметр `workspace` явно. Кнопка «Копировать команду для агента» копирует `Начинай (workspace: <id>)` или `Начинай (workspace: <id>, тег: <tag>)` — агент передаёт workspace в вызовы инструментов.
+
+С точки зрения сервера каждый workspace — независимый трекер: свой `TaskStore` (мьютекс, watcher, дубли id), вложения, реестр инструментов (`tools-snapshot.json`/`tools-config.yaml`), планировщик повторяющихся задач (включая встроенную ежедневную задачу «Обновить снимок инструментов»). Общими остаются настройки сервера (порт, токен, порог схожести, лимит вложений, CORS) и `STATE_FILE`.
+
+Добавить/убрать workspace можно и через API: `POST /api/workspaces { projectDir, name? }`, `DELETE /api/workspaces/:id`; переключить активный — `POST /api/workspaces/:id/open` или `PUT /api/active-workspace { workspace }`. Подсказки из DSH — `GET /api/dsh/workspaces`.
+
 ## Скрипты
 
-| Команда                           | Что делает                                                                                          |
-| --------------------------------- | --------------------------------------------------------------------------------------------------- |
-| `npm run build`                   | Собирает `shared`, `server`, `web` и `dsh/task-tracker/client.js`                                   |
-| `npm start`                       | Сборка + запуск сервера (`node server/dist/index.js`)                                               |
-| `npm run dev`                     | Режим разработки: сервер (`tsx watch`) + Vite dev-server с прокси `/api`, `/events`, `/mcp` на 4317 |
-| `npm test`                        | Vitest: ядро, хранилище, планировщик, HTTP API, реальный MCP-клиент, UI-сценарии (90+ тестов)       |
-| `npm run typecheck`               | `tsc --noEmit` для `shared`, `server`, `web`                                                        |
-| `npm run lint`                    | ESLint (flat config, TypeScript + react-hooks)                                                      |
-| `npm run format` / `format:check` | Prettier                                                                                            |
-| `npm run build:dsh`               | Только пересборка клиентской части DSH-бандла                                                       |
+| Команда                           | Что делает                                                                                               |
+| --------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| `npm run build`                   | Собирает `shared`, `server`, `web` и `dsh/task-tracker/client.js`                                        |
+| `npm start`                       | Сборка + запуск сервера (`node server/dist/index.js`)                                                    |
+| `npm run dev`                     | Режим разработки: сервер (`tsx watch`) + Vite dev-server с прокси `/api`, `/events`, `/mcp` на 4317      |
+| `npm test`                        | Vitest: ядро, хранилище, планировщик, workspace, HTTP API, реальный MCP-клиент, UI-сценарии (108 тестов) |
+| `npm run typecheck`               | `tsc --noEmit` для `shared`, `server`, `web`                                                             |
+| `npm run lint`                    | ESLint (flat config, TypeScript + react-hooks)                                                           |
+| `npm run format` / `format:check` | Prettier                                                                                                 |
+| `npm run build:dsh`               | Только пересборка клиентской части DSH-бандла                                                            |
 
 ## Структура
 
 ```
-server/            # ядро, хранилище, MCP, HTTP API, SSE, планировщик
+server/            # ядро, хранилище, workspace-менеджер, MCP, HTTP API, SSE, планировщик
   src/core/        # схемы/парсинг markdown, state machine, права, видимость, похожесть, подсказки
   src/storage/     # TaskStore (мьютекс, watcher, атомарная запись), вложения, реестр инструментов, планировщик
   src/api/         # Hono-роуты /api, /events, /mcp
@@ -112,6 +159,7 @@ tracker.config.json
 
 - **MCP-подключение** `tasktracker` → `http://127.0.0.1:4317/mcp` (streamable HTTP, `toolLoading: on-demand`, автопереподключение). В сессии агента появляются инструменты `mcp__tasktracker__*` (при on-demand — через `mcp__tasktracker__load_tools`).
 - **Встроенная страница «Трекер задач»** в левой панели DSH: тот же React-канбан (колонки, drag-and-drop, карточка, журнал, вложения, страница «Инструменты», планировщик), отрисованный нативно в слоте `main` и наследующий тему хоста (`--dsw-alias-*`).
+- **Страница «Трекер задач»** начинается с выбора workspace (недавние + все + добавление, включая подсказки «Из DeepSeek Harness») и по умолчанию открывает предыдущий workspace; в шапке доски — переключатель workspace.
 - **Кнопка «Открыть во вкладке браузера»**: открывает standalone-версию в штатной вкладке Browser правой панели DSH (в Desktop это Electron `<webview>`, в Web — iframe). Трекер отдаёт страницу без запрета фреймов (CSP `frame-ancestors` разрешает только loopback) и с CORS для loopback-origin'ов и `dsh-app://app`.
 
 Установка: **Plugins → Add plugin** → выбрать папку `dsh/task-tracker` этого репозитория и включить бандл. Подробности — в [dsh/task-tracker/README.md](dsh/task-tracker/README.md) и [docs/DETAIL.md](dsh/task-tracker/docs/DETAIL.md). Бандл объявляет `engines.dsh: ^0.3.0-rc.2` (проверено на DSH 0.3.0-rc.2).
@@ -131,9 +179,12 @@ tracker.config.json
 
 ## MCP-инструменты
 
+Все инструменты (кроме `list_workspaces`) принимают необязательный параметр `workspace` — id (или имя) workspace из `list_workspaces`. Без него используется активный workspace, выбранный человеком в интерфейсе. `list_workspaces` возвращает список workspace с путями, активным, счётчиками задач и историей недавних.
+
 | Инструмент                | Параметры                                                                           | Поведение                                                                                                                                                                                                                    |
 | ------------------------- | ----------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `claim_next_task`         | `tag?`                                                                              | Берёт следующую задачу из `todo` (приоритет → `order` → `id`), переводит в `in_progress`, возвращает полный контекст, блок `feedback`/`answer` и блок «Инструменты». Если задач нет или уже есть задача в работе — сообщение |
+| `list_workspaces`         | —                                                                                   | Workspace: id, имя, путь проекта, активный, счётчики задач, время последнего открытия, история недавних                                                                                                                      |
+| `claim_next_task`         | `workspace?`, `tag?`                                                                | Берёт следующую задачу из `todo` (приоритет → `order` → `id`), переводит в `in_progress`, возвращает полный контекст, блок `feedback`/`answer` и блок «Инструменты». Если задач нет или уже есть задача в работе — сообщение |
 | `list_tasks`              | `status?`, `tag?`, `limit?`                                                         | Краткий список видимых задач                                                                                                                                                                                                 |
 | `get_task`                | `id`                                                                                | Полная карточка; для скрытой/несуществующей — одинаковая ошибка «не найдена»                                                                                                                                                 |
 | `create_task`             | `title`, `description?`, `priority?`, `tags?`, `criteria?`, `godot_refs?`, `force?` | Всегда в `inbox`, `created_by=agent`, `ai_allowed=true`; проверка похожих заголовков (порог `SIMILARITY_THRESHOLD`), при совпадении отказ со списком похожих; `force: true` создаёт                                          |
@@ -149,9 +200,15 @@ tracker.config.json
 
 ## HTTP API
 
-REST под `/api` (актор `human`), SSE `/events`, MCP `/mcp`:
+REST под `/api` (актор `human`), SSE `/events`, MCP `/mcp`. Данные workspace доступны по путям `/api/workspaces/:wsId/...` (все маршруты задач, инструментов, планировщика и SSE продублированы под этим префиксом); старые пути `/api/tasks`, `/api/tools`, `/api/scheduler` и `/events` работают с активным workspace.
 
 - `GET /api/health`
+- `GET /api/workspaces` → `{ workspaces, active, default, lastWorkspace, recent }`
+- `POST /api/workspaces` `{ projectDir, name? }` — добавить workspace (идемпотентно по папке)
+- `POST /api/workspaces/:id/open`, `PUT /api/active-workspace` `{ workspace }` — сделать workspace активным и записать в историю
+- `DELETE /api/workspaces/:id` — убрать workspace, добавленный из UI (файлы сохраняются)
+- `GET /api/dsh/workspaces` — подсказки из хранилища workspace DeepSeek Harness
+- `GET /api/workspaces/:wsId/tasks?status=&tag=&ai_allowed=&search=&limit=` → `{ tasks, invalid }` (и остальные маршруты задач/инструментов/планировщика/SSE — см. ниже)
 - `GET /api/tasks?status=&tag=&ai_allowed=&search=&limit=` → `{ tasks, invalid }`
 - `POST /api/tasks`, `GET/PATCH/DELETE /api/tasks/:id`
 - `POST /api/tasks/:id/move` `{ status, order? }` — свободное перемещение человеком
@@ -245,7 +302,7 @@ templates:
 - Порог схожести заголовков `SIMILARITY_THRESHOLD` — **0.6**: нормализация (регистр, `ё`→`е`, пунктуация), токены без стоп-слов, лёгкий стемминг русских/английских окончаний, коэффициент Sørensen–Dice по множествам токенов.
 - Режим `items-private/` — **выключен по умолчанию**, включается `ITEMS_PRIVATE_MODE: true`. Файлы `ai_allowed = false` всегда недоступны агенту независимо от режима; режим лишь выносит их в отдельную папку (и возвращает обратно при отключении флага/режима).
 - Фреймворк — **Hono** + `@hono/node-server`, интерфейс — **React + Vite + dnd-kit**, `marked` + `DOMPurify`, SSE без дополнительных библиотек. MCP — `@modelcontextprotocol/sdk`, потоковый HTTP-транспорт в stateless-режиме (JSON-ответы, свежий MCP-сервер на запрос).
-- Дополнительно (сверх ТЗ): необязательный режим «обязательный инструмент» в карточке (`tool_hints: { name: { mode: recommend, required: true } }`), `criteria` в шаблонах повторяющихся задач, `MAX_ATTACHMENT_MB`, `ALLOWED_ORIGINS`, `TRACKER_CONFIG`, `WEB_DIST_DIR`.
+- Дополнительно (сверх ТЗ): **workspace** (несколько проектов в одном сервере, страница выбора с историей и автооткрытием последнего, параметр `workspace` в MCP, `list_workspaces`, подсказки из DSH), необязательный режим «обязательный инструмент» в карточке (`tool_hints: { name: { mode: recommend, required: true } }`), `criteria` в шаблонах повторяющихся задач, `MAX_ATTACHMENT_MB`, `ALLOWED_ORIGINS`, `TRACKER_CONFIG`, `WEB_DIST_DIR`, `STATE_FILE`.
 
 ## Ограничения версии 1
 
@@ -254,12 +311,13 @@ templates:
 ## Проверка
 
 ```bash
-npm test          # 92 теста: ядро, права, видимость, парсинг, дубли, слои подсказок,
-                  # хранилище/watcher, инструменты, планировщик, HTTP API, реальный MCP-клиент,
-                  # UI-сценарии доски/карточки/страницы «Инструменты» в happy-dom
+npm test          # 108 тестов: ядро, права, видимость, парсинг, дубли, слои подсказок,
+                  # хранилище/watcher, инструменты, планировщик, workspace (изоляция, история,
+                  # MCP workspace, добавление/удаление, DSH-подсказки), HTTP API, реальный MCP-клиент,
+                  # UI-сценарии доски/карточки/инструментов/выбора workspace в happy-dom
 npm run typecheck
 npm run lint
 npm run build
 ```
 
-Приёмочные сценарии из раздела 16 ТЗ покрыты тестами `server/test/core-rules.test.ts`, `storage.test.ts`, `tools.test.ts`, `scheduler.test.ts`, `http-mcp.test.ts` (включая подключение настоящего MCP-клиента к `/mcp`, скрытие `ai_allowed=false`, запрет второй задачи в работе, возврат из Review с отдельным блоком `feedback`, невалидный снимок, Bearer-токен) и `web/test/tracker-ui.test.tsx`. Вёрстка дополнительно проверена в headless Chromium на демо-проекте `example/` (светлая и тёмная темы, карточка, лайтбокс, страница «Инструменты»).
+Приёмочные сценарии из раздела 16 ТЗ покрыты тестами `server/test/core-rules.test.ts`, `storage.test.ts`, `tools.test.ts`, `scheduler.test.ts`, `http-mcp.test.ts` (включая подключение настоящего MCP-клиента к `/mcp`, скрытие `ai_allowed=false`, запрет второй задачи в работе, возврат из Review с отдельным блоком `feedback`, невалидный снимок, Bearer-токен) и `web/test/tracker-ui.test.tsx`, `web/test/workspaces-ui.test.tsx`, а также `server/test/workspaces.test.ts`. Вёрстка дополнительно проверена в headless Chromium на демо-проекте `example/` (светлая и тёмная темы, карточка, лайтбокс, страница «Инструменты»).

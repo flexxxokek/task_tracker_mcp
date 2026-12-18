@@ -145,6 +145,7 @@ export type IconName =
   | 'chevron'
   | 'send'
   | 'wrench'
+  | 'workspace'
   | 'arrow-left';
 
 export function Icon({ name, size = 16 }: { name: IconName; size?: number }): ReactNode {
@@ -285,6 +286,15 @@ export function Icon({ name, size = 16 }: { name: IconName; size?: number }): Re
       return (
         <svg {...common}>
           <path d="M14.7 6.3a4 4 0 105.3 5.3l-1.4-2 1.4-1.4-1.4-1.4-1.4 1.4-2-1.4zM13 11l-8 8-2-2 8-8" />
+        </svg>
+      );
+    case 'workspace':
+      return (
+        <svg {...common}>
+          <rect x="3" y="3" width="7.5" height="7.5" rx="1.6" />
+          <rect x="13.5" y="3" width="7.5" height="7.5" rx="1.6" />
+          <rect x="3" y="13.5" width="7.5" height="7.5" rx="1.6" />
+          <rect x="13.5" y="13.5" width="7.5" height="7.5" rx="1.6" />
         </svg>
       );
     case 'arrow-left':

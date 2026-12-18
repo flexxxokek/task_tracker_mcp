@@ -5,21 +5,17 @@ import { Hono, type Context } from 'hono';
 import { streamSSE } from 'hono/streaming';
 import { TrackerError, validationError } from '../errors.js';
 import type { Logger } from '../logger.js';
-import type { TrackerService } from '../core/service.js';
-import type { EventBus } from '../events.js';
-import type { RecurringScheduler } from '../storage/recurring.js';
+import type { WorkspaceRuntime } from '../workspace.js';
+import type { WorkspaceManager } from '../workspaces.js';
 import { getAttachmentFile } from '../storage/attachments.js';
 import { handleMcpRequest } from './mcp.js';
 
 export interface HttpAppDeps {
-  service: TrackerService;
-  bus: EventBus;
-  scheduler: RecurringScheduler;
+  workspaces: WorkspaceManager;
   logger: Logger;
   agentToken: string | null;
   allowedOrigins: string[];
   webDistDir: string;
-  tasksDir: string;
 }
 
 const LOOPBACK_ORIGIN = /^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/;
@@ -61,6 +57,17 @@ async function readJson(c: Context): Promise<unknown> {
   }
 }
 
+function requireStringField(body: unknown, field: string): string {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) {
+    throw validationError('Ожидается JSON-объект в теле запроса');
+  }
+  const value = (body as Record<string, unknown>)[field];
+  if (typeof value !== 'string' || value.trim() === '') {
+    throw validationError(`Поле ${field} обязательно и должно быть строкой`);
+  }
+  return value;
+}
+
 const STATIC_MIME: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
@@ -95,37 +102,20 @@ function bearerMatches(header: string | undefined, token: string): boolean {
   return a.length === b.length && crypto.timingSafeEqual(a, b);
 }
 
-export function createHttpApp(deps: HttpAppDeps): Hono {
-  const { service, bus, scheduler, logger, agentToken, allowedOrigins, webDistDir, tasksDir } =
-    deps;
-  const app = new Hono();
-
-  // ── CORS for the browser UI (including the DSH plugin page) ──────────────
-  const corsMiddleware = async (
-    c: Context,
-    next: () => Promise<void>,
-  ): Promise<Response | void> => {
-    const origin = c.req.header('origin');
-    const allowed = origin ? isAllowedOrigin(origin, allowedOrigins) : false;
-    const headers = corsHeaders(origin, allowed);
-    if (c.req.method === 'OPTIONS') {
-      return new Response(null, { status: 204, headers });
-    }
-    await next();
-    for (const [key, value] of Object.entries(headers)) {
-      c.res.headers.set(key, value);
-    }
-  };
-  app.use('/api/*', corsMiddleware);
-  app.use('/events', corsMiddleware);
-
-  // ── health ───────────────────────────────────────────────────────────────
-  app.get('/api/health', (c) =>
-    c.json({ ok: true, name: 'task-tracker', version: '1.0.0', time: new Date().toISOString() }),
-  );
-
+/**
+ * Register the task/tools/scheduler/SSE routes for one workspace behind
+ * `base` (`/api` for the legacy active-workspace routes or
+ * `/api/workspaces/:wsId` for explicit workspace routes).
+ */
+function registerWorkspaceRoutes(
+  app: Hono,
+  base: string,
+  resolve: (c: Context) => WorkspaceRuntime,
+  withEvents: boolean,
+): void {
   // ── tasks ────────────────────────────────────────────────────────────────
-  app.get('/api/tasks', async (c) => {
+  app.get(`${base}/tasks`, async (c) => {
+    const { service } = resolve(c);
     const status = c.req.query('status');
     const tag = c.req.query('tag');
     const aiRaw = c.req.query('ai_allowed');
@@ -154,57 +144,73 @@ export function createHttpApp(deps: HttpAppDeps): Hono {
     return c.json(result);
   });
 
-  app.post('/api/tasks/bulk-ai-allowed', async (c) => {
-    const result = await service.bulkSetAiAllowedHuman(await readJson(c));
+  app.post(`${base}/tasks/bulk-ai-allowed`, async (c) => {
+    const result = await resolve(c).service.bulkSetAiAllowedHuman(await readJson(c));
     return c.json(result);
   });
 
-  app.post('/api/tasks', async (c) => {
-    const task = await service.createTaskHuman(await readJson(c));
+  app.post(`${base}/tasks`, async (c) => {
+    const task = await resolve(c).service.createTaskHuman(await readJson(c));
     return c.json({ task }, 201);
   });
 
-  app.get('/api/tasks/:id', async (c) => {
-    const task = await service.getTaskHuman(parseId(c.req.param('id')));
+  app.get(`${base}/tasks/:id`, async (c) => {
+    const task = await resolve(c).service.getTaskHuman(parseId(c.req.param('id')));
     return c.json({ task });
   });
 
-  app.patch('/api/tasks/:id', async (c) => {
-    const task = await service.updateTaskHuman(parseId(c.req.param('id')), await readJson(c));
+  app.patch(`${base}/tasks/:id`, async (c) => {
+    const task = await resolve(c).service.updateTaskHuman(
+      parseId(c.req.param('id')),
+      await readJson(c),
+    );
     return c.json({ task });
   });
 
-  app.delete('/api/tasks/:id', async (c) => {
-    const result = await service.deleteTaskHuman(parseId(c.req.param('id')));
+  app.delete(`${base}/tasks/:id`, async (c) => {
+    const result = await resolve(c).service.deleteTaskHuman(parseId(c.req.param('id')));
     return c.json(result);
   });
 
-  app.post('/api/tasks/:id/move', async (c) => {
-    const task = await service.moveTaskHuman(parseId(c.req.param('id')), await readJson(c));
+  app.post(`${base}/tasks/:id/move`, async (c) => {
+    const task = await resolve(c).service.moveTaskHuman(
+      parseId(c.req.param('id')),
+      await readJson(c),
+    );
     return c.json({ task });
   });
 
-  app.post('/api/tasks/:id/journal', async (c) => {
-    const task = await service.addJournalHuman(parseId(c.req.param('id')), await readJson(c));
+  app.post(`${base}/tasks/:id/journal`, async (c) => {
+    const task = await resolve(c).service.addJournalHuman(
+      parseId(c.req.param('id')),
+      await readJson(c),
+    );
     return c.json({ task });
   });
 
-  app.post('/api/tasks/:id/accept', async (c) => {
-    const task = await service.acceptTaskHuman(parseId(c.req.param('id')));
+  app.post(`${base}/tasks/:id/accept`, async (c) => {
+    const task = await resolve(c).service.acceptTaskHuman(parseId(c.req.param('id')));
     return c.json({ task });
   });
 
-  app.post('/api/tasks/:id/return', async (c) => {
-    const task = await service.returnTaskHuman(parseId(c.req.param('id')), await readJson(c));
+  app.post(`${base}/tasks/:id/return`, async (c) => {
+    const task = await resolve(c).service.returnTaskHuman(
+      parseId(c.req.param('id')),
+      await readJson(c),
+    );
     return c.json({ task });
   });
 
-  app.post('/api/tasks/:id/answer', async (c) => {
-    const task = await service.answerTaskHuman(parseId(c.req.param('id')), await readJson(c));
+  app.post(`${base}/tasks/:id/answer`, async (c) => {
+    const task = await resolve(c).service.answerTaskHuman(
+      parseId(c.req.param('id')),
+      await readJson(c),
+    );
     return c.json({ task });
   });
 
-  app.post('/api/tasks/:id/attachments', async (c) => {
+  app.post(`${base}/tasks/:id/attachments`, async (c) => {
+    const runtime = resolve(c);
     const id = parseId(c.req.param('id'));
     let form: FormData;
     try {
@@ -217,24 +223,30 @@ export function createHttpApp(deps: HttpAppDeps): Hono {
       throw validationError('Поле file с файлом обязательно');
     }
     const blob = file as Blob & { name?: string };
-    if (blob.size > service.maxAttachmentBytes) {
+    if (blob.size > runtime.service.maxAttachmentBytes) {
       throw new TrackerError(
         'ATTACH_TOO_LARGE',
-        `Файл больше допустимого размера (${Math.round(service.maxAttachmentBytes / (1024 * 1024))} МБ).`,
+        `Файл больше допустимого размера (${Math.round(runtime.service.maxAttachmentBytes / (1024 * 1024))} МБ).`,
         413,
       );
     }
     const buffer = Buffer.from(await blob.arrayBuffer());
     const captionRaw = form.get('caption');
     const caption = typeof captionRaw === 'string' ? captionRaw : undefined;
-    const result = await service.uploadAttachmentHuman(id, blob.name || 'file', buffer, caption);
+    const result = await runtime.service.uploadAttachmentHuman(
+      id,
+      blob.name || 'file',
+      buffer,
+      caption,
+    );
     return c.json(result, 201);
   });
 
-  app.get('/api/tasks/:id/attachments/:name', async (c) => {
+  app.get(`${base}/tasks/:id/attachments/:name`, async (c) => {
+    const runtime = resolve(c);
     const id = parseId(c.req.param('id'));
     const name = c.req.param('name') ?? '';
-    const { filePath, attachment } = getAttachmentFile(tasksDir, id, name);
+    const { filePath, attachment } = getAttachmentFile(runtime.workspace.tasksDir, id, name);
     const data = await fsp.readFile(filePath);
     return new Response(new Uint8Array(data), {
       status: 200,
@@ -249,36 +261,47 @@ export function createHttpApp(deps: HttpAppDeps): Hono {
   });
 
   // ── tools registry ───────────────────────────────────────────────────────
-  app.get('/api/tools', async (c) => {
-    const overview = await service.getToolsOverviewHuman();
+  app.get(`${base}/tools`, async (c) => {
+    const overview = await resolve(c).service.getToolsOverviewHuman();
     return c.json(overview);
   });
 
-  app.put('/api/tools/config', async (c) => {
-    await service.setToolsConfigHuman(await readJson(c));
-    const overview = await service.getToolsOverviewHuman();
+  app.put(`${base}/tools/config`, async (c) => {
+    const runtime = resolve(c);
+    await runtime.service.setToolsConfigHuman(await readJson(c));
+    const overview = await runtime.service.getToolsOverviewHuman();
     return c.json(overview);
   });
 
   // ── scheduler ────────────────────────────────────────────────────────────
-  app.get('/api/scheduler', async (c) => {
-    return c.json(await scheduler.getStatus());
+  app.get(`${base}/scheduler`, async (c) => {
+    return c.json(await resolve(c).scheduler.getStatus());
   });
 
-  app.post('/api/scheduler/run', async (c) => {
-    const created = await scheduler.checkOnce();
-    return c.json({ created, status: await scheduler.getStatus() });
+  app.post(`${base}/scheduler/run`, async (c) => {
+    const runtime = resolve(c);
+    const created = await runtime.scheduler.checkOnce();
+    return c.json({ created, status: await runtime.scheduler.getStatus() });
   });
 
   // ── SSE ──────────────────────────────────────────────────────────────────
-  app.get('/events', (c) =>
-    streamSSE(c, async (stream) => {
+  if (withEvents) {
+    app.get(`${base}/events`, createSseHandler(resolve));
+  }
+}
+
+function createSseHandler(
+  resolve: (c: Context) => WorkspaceRuntime,
+): (c: Context) => Response | Promise<Response> {
+  return (c: Context) => {
+    const runtime = resolve(c);
+    return streamSSE(c, async (stream) => {
       let closed = false;
       let resolveAbort!: () => void;
-      const aborted = new Promise<void>((resolve) => {
-        resolveAbort = resolve;
+      const aborted = new Promise<void>((resolveAbortPromise) => {
+        resolveAbort = resolveAbortPromise;
       });
-      const unsubscribe = bus.subscribe((event, data) => {
+      const unsubscribe = runtime.bus.subscribe((event, data) => {
         if (closed) return;
         void stream.writeSSE({ event, data: JSON.stringify(data) }).catch(() => {});
       });
@@ -294,7 +317,99 @@ export function createHttpApp(deps: HttpAppDeps): Hono {
       });
       await stream.writeSSE({ event: 'ready', data: '{}' }).catch(() => {});
       await aborted;
-    }),
+    });
+  };
+}
+
+export function createHttpApp(deps: HttpAppDeps): Hono {
+  const { workspaces: manager, logger, agentToken, allowedOrigins, webDistDir } = deps;
+  const app = new Hono();
+
+  // ── CORS for the browser UI (including the DSH plugin page) ──────────────
+  const corsMiddleware = async (
+    c: Context,
+    next: () => Promise<void>,
+  ): Promise<Response | void> => {
+    const origin = c.req.header('origin');
+    const allowed = origin ? isAllowedOrigin(origin, allowedOrigins) : false;
+    const headers = corsHeaders(origin, allowed);
+    if (c.req.method === 'OPTIONS') {
+      return new Response(null, { status: 204, headers });
+    }
+    await next();
+    for (const [key, value] of Object.entries(headers)) {
+      c.res.headers.set(key, value);
+    }
+  };
+  app.use('/api/*', corsMiddleware);
+  app.use('/events', corsMiddleware);
+
+  // ── health ───────────────────────────────────────────────────────────────
+  app.get('/api/health', (c) =>
+    c.json({ ok: true, name: 'task-tracker', version: '1.1.0', time: new Date().toISOString() }),
+  );
+
+  // ── workspaces ───────────────────────────────────────────────────────────
+  app.get('/api/workspaces', async (c) => {
+    return c.json(await manager.listWorkspaces());
+  });
+
+  app.post('/api/workspaces', async (c) => {
+    const body = await readJson(c);
+    const projectDir = requireStringField(body, 'projectDir');
+    const record = body as Record<string, unknown>;
+    if (record.name !== undefined && typeof record.name !== 'string') {
+      throw validationError('Поле name должно быть строкой');
+    }
+    if (record.tasksDir !== undefined && typeof record.tasksDir !== 'string') {
+      throw validationError('Поле tasksDir должно быть строкой');
+    }
+    if (record.itemsPrivateMode !== undefined && typeof record.itemsPrivateMode !== 'boolean') {
+      throw validationError('Поле itemsPrivateMode должно быть boolean');
+    }
+    const result = await manager.addWorkspace({
+      projectDir,
+      name: record.name as string | undefined,
+      tasksDir: record.tasksDir as string | undefined,
+      itemsPrivateMode: record.itemsPrivateMode as boolean | undefined,
+    });
+    return c.json(
+      { ...result.data, created: result.created, workspace: result.workspace },
+      result.created ? 201 : 200,
+    );
+  });
+
+  app.post('/api/workspaces/:id/open', async (c) => {
+    return c.json(await manager.openWorkspace(c.req.param('id') ?? ''));
+  });
+
+  app.put('/api/active-workspace', async (c) => {
+    const body = await readJson(c);
+    const workspace = requireStringField(body, 'workspace');
+    return c.json(await manager.openWorkspace(workspace));
+  });
+
+  app.delete('/api/workspaces/:id', async (c) => {
+    return c.json(await manager.removeWorkspace(c.req.param('id') ?? ''));
+  });
+
+  app.get('/api/dsh/workspaces', (c) => {
+    return c.json({ available: manager.getDshWorkspaceSuggestions() });
+  });
+
+  // ── explicit workspace routes ────────────────────────────────────────────
+  registerWorkspaceRoutes(
+    app,
+    '/api/workspaces/:wsId',
+    (c) => manager.getRuntime(c.req.param('wsId') ?? ''),
+    true,
+  );
+
+  // ── legacy active-workspace routes ───────────────────────────────────────
+  registerWorkspaceRoutes(app, '/api', () => manager.getActiveRuntime(), false);
+  app.get(
+    '/events',
+    createSseHandler(() => manager.getActiveRuntime()),
   );
 
   // ── MCP (streamable HTTP, agent actor) ───────────────────────────────────
@@ -312,7 +427,7 @@ export function createHttpApp(deps: HttpAppDeps): Hono {
       );
     }
     try {
-      return await handleMcpRequest(c.req.raw, service, logger);
+      return await handleMcpRequest(c.req.raw, manager, logger);
     } catch (error) {
       logger.error('mcp request failed', {
         error: error instanceof Error ? error.message : String(error),

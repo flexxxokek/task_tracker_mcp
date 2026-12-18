@@ -6,3 +6,4 @@ package-lock.json
 example/tasks
 dsh/task-tracker/client.js
 ТЗ*.md
+.task-tracker-state.json

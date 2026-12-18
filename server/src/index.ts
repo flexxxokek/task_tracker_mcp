@@ -29,8 +29,14 @@ async function main(): Promise<void> {
       const host = config.host === '0.0.0.0' ? '127.0.0.1' : config.host;
       logger.info(`Task Tracker запущен: http://${host}:${info.port}`);
       logger.info(`MCP endpoint: http://${host}:${info.port}/mcp`);
-      logger.info(`Проект: ${config.projectDir}`);
-      logger.info(`Задачи: ${config.tasksDir}`);
+      logger.info(
+        `Workspace по умолчанию: ${config.defaultWorkspace} · всего workspace: ${config.workspaces.length}`,
+      );
+      for (const workspace of config.workspaces) {
+        logger.info(
+          `  workspace «${workspace.id}»: ${workspace.projectDir} → ${workspace.tasksDir}`,
+        );
+      }
       if (config.itemsPrivateMode) logger.info('Режим items-private включён');
       if (config.agentToken) logger.info('Для /mcp требуется Bearer-токен');
     },

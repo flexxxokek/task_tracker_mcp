@@ -98,3 +98,102 @@ describe('loadConfig', () => {
     expect(() => loadConfig({ rootDir: dir, env: {}, cwd: dir })).toThrow(ConfigError);
   });
 });
+
+describe('loadConfig workspaces', () => {
+  it('builds a single legacy workspace when WORKSPACES is absent', () => {
+    const dir = tempDir();
+    fs.writeFileSync(
+      path.join(dir, 'tracker.config.json'),
+      JSON.stringify({ PROJECT_DIR: './game', TASKS_DIR: './custom-tasks' }),
+    );
+    const cfg = loadConfig({ rootDir: dir, env: {}, cwd: dir });
+    expect(cfg.workspaces).toEqual([
+      {
+        id: 'default',
+        name: 'game',
+        projectDir: path.join(dir, 'game'),
+        tasksDir: path.join(dir, 'custom-tasks'),
+        itemsPrivateMode: false,
+      },
+    ]);
+    expect(cfg.defaultWorkspace).toBe('default');
+    expect(cfg.projectDir).toBe(path.join(dir, 'game'));
+    expect(cfg.tasksDir).toBe(path.join(dir, 'custom-tasks'));
+    expect(cfg.stateFile).toBe(path.join(dir, '.task-tracker-state.json'));
+  });
+
+  it('parses WORKSPACES with derived/unique ids, per-workspace settings and default workspace', () => {
+    const dir = tempDir();
+    fs.writeFileSync(
+      path.join(dir, 'tracker.config.json'),
+      JSON.stringify({
+        WORKSPACES: [
+          { projectDir: './godot-game', name: 'Godot Game' },
+          {
+            id: 'tracker',
+            name: 'Tracker',
+            projectDir: './tracker',
+            tasksDir: './tracker/custom',
+            itemsPrivateMode: true,
+          },
+          { projectDir: './other', name: 'Godot Game' },
+        ],
+        DEFAULT_WORKSPACE: 'tracker',
+        ITEMS_PRIVATE_MODE: false,
+      }),
+    );
+    const cfg = loadConfig({ rootDir: dir, env: {}, cwd: dir });
+    expect(cfg.workspaces.map((w) => w.id)).toEqual(['godot-game', 'tracker', 'godot-game-2']);
+    expect(cfg.workspaces[0]).toMatchObject({
+      name: 'Godot Game',
+      projectDir: path.join(dir, 'godot-game'),
+      tasksDir: path.join(dir, 'godot-game', 'tasks'),
+      itemsPrivateMode: false,
+    });
+    expect(cfg.workspaces[1]).toMatchObject({
+      tasksDir: path.join(dir, 'tracker', 'custom'),
+      itemsPrivateMode: true,
+    });
+    expect(cfg.defaultWorkspace).toBe('tracker');
+    expect(cfg.projectDir).toBe(path.join(dir, 'tracker'));
+    expect(cfg.tasksDir).toBe(path.join(dir, 'tracker', 'custom'));
+    expect(cfg.itemsPrivateMode).toBe(true);
+  });
+
+  it('rejects malformed WORKSPACES and unknown DEFAULT_WORKSPACE', () => {
+    const dir = tempDir();
+    const write = (config: unknown): void => {
+      fs.writeFileSync(path.join(dir, 'tracker.config.json'), JSON.stringify(config));
+    };
+    write({ WORKSPACES: [] });
+    expect(() => loadConfig({ rootDir: dir, env: {}, cwd: dir })).toThrow(ConfigError);
+    write({ WORKSPACES: [{ name: 'No path' }] });
+    expect(() => loadConfig({ rootDir: dir, env: {}, cwd: dir })).toThrow(ConfigError);
+    write({ WORKSPACES: [{ id: 'bad id!', projectDir: './x' }] });
+    expect(() => loadConfig({ rootDir: dir, env: {}, cwd: dir })).toThrow(/id workspace/);
+    write({
+      WORKSPACES: [
+        { id: 'a', projectDir: './a' },
+        { id: 'a', projectDir: './b' },
+      ],
+    });
+    expect(() => loadConfig({ rootDir: dir, env: {}, cwd: dir })).toThrow(/Повторяющийся id/);
+    write({ WORKSPACES: [{ id: 'a', projectDir: './a' }], DEFAULT_WORKSPACE: 'nope' });
+    expect(() => loadConfig({ rootDir: dir, env: {}, cwd: dir })).toThrow(/DEFAULT_WORKSPACE/);
+  });
+
+  it('accepts WORKSPACES from an environment variable as JSON', () => {
+    const dir = tempDir();
+    const cfg = loadConfig({
+      rootDir: dir,
+      env: {
+        WORKSPACES: JSON.stringify([
+          { id: 'one', projectDir: path.join(dir, 'one') },
+          { projectDir: path.join(dir, 'two'), name: 'Two' },
+        ]),
+      },
+      cwd: dir,
+    });
+    expect(cfg.workspaces.map((w) => w.id)).toEqual(['one', 'two']);
+  });
+});

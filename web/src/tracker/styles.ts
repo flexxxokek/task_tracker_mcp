@@ -368,6 +368,44 @@ export const TRACKER_CSS = `
 .tt-conn-error { margin: auto; max-width: 560px; text-align: center; padding: 28px; display: flex; flex-direction: column; gap: 12px; align-items: center; background: var(--tt-surface); border: 1px solid var(--tt-border); border-radius: 14px; margin-top: 8vh; }
 .tt-conn-error .tt-input { max-width: 320px; text-align: center; }
 
+/* workspace switcher + chooser page */
+.tt-workspace-switch { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--tt-border); background: var(--tt-surface-2); color: var(--tt-text); border-radius: 8px; padding: 4px 9px; cursor: pointer; font-weight: 600; font-size: 13px; max-width: 220px; }
+.tt-workspace-switch:hover { border-color: var(--tt-accent); background: var(--tt-surface); }
+.tt-workspace-switch-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tt-chooser { width: min(980px, 100%); margin: 0 auto; display: flex; flex-direction: column; gap: 16px; }
+.tt-chooser-head { display: flex; flex-direction: column; gap: 4px; }
+.tt-chooser-title { margin: 0; font-size: 22px; font-weight: 700; letter-spacing: -0.01em; }
+.tt-chooser-sub { margin: 0; font-size: 13px; max-width: 720px; }
+.tt-chooser-section { display: flex; flex-direction: column; gap: 8px; }
+.tt-chooser-section-title { display: flex; align-items: center; gap: 6px; font-weight: 650; font-size: 12px; color: var(--tt-muted); text-transform: uppercase; letter-spacing: 0.05em; }
+.tt-ws-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 10px; }
+.tt-ws-card { border: 1px solid var(--tt-border); background: var(--tt-surface); border-radius: 12px; padding: 11px 12px; display: flex; flex-direction: column; gap: 6px; cursor: pointer; box-shadow: var(--tt-shadow); transition: border-color 0.12s, box-shadow 0.12s; }
+.tt-ws-card:hover { border-color: var(--tt-accent); box-shadow: var(--tt-shadow-lg); }
+.tt-ws-card:focus-visible { outline: 2px solid var(--tt-accent); outline-offset: 1px; }
+.tt-ws-card-active { border-color: color-mix(in srgb, var(--tt-accent) 45%, var(--tt-border)); }
+.tt-ws-card-busy { opacity: 0.6; cursor: progress; }
+.tt-ws-card-head { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+.tt-ws-icon { display: inline-flex; color: var(--tt-accent); }
+.tt-ws-name { font-weight: 650; font-size: 14px; overflow-wrap: anywhere; }
+.tt-ws-id { font-family: var(--tt-mono); font-size: 11px; color: var(--tt-muted); background: var(--tt-surface-2); border-radius: 5px; padding: 0 5px; }
+.tt-ws-remove { margin-left: auto; }
+.tt-ws-path { font-family: var(--tt-mono); font-size: 11.5px; color: var(--tt-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tt-ws-meta { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+.tt-ws-last { margin-left: auto; font-size: 11px; color: var(--tt-muted); white-space: nowrap; }
+.tt-ws-add-panel { gap: 8px; }
+.tt-ws-add { display: flex; gap: 7px; flex-wrap: wrap; align-items: center; }
+.tt-ws-add .tt-input:first-child { flex: 1 1 320px; }
+.tt-ws-add-name { flex: 0 1 220px; }
+.tt-ws-suggestions { display: flex; flex-direction: column; gap: 6px; margin-top: 2px; }
+.tt-ws-suggestion-list { display: flex; flex-wrap: wrap; gap: 6px; }
+.tt-ws-suggestion { display: inline-flex; align-items: center; gap: 5px; border: 1px dashed var(--tt-border-strong); background: transparent; border-radius: 8px; padding: 4px 8px; cursor: pointer; color: var(--tt-text); max-width: 100%; }
+.tt-ws-suggestion:hover:not(:disabled) { border-color: var(--tt-accent); background: var(--tt-surface-2); }
+.tt-ws-suggestion:disabled { opacity: 0.5; cursor: default; }
+.tt-ws-suggestion-title { font-weight: 600; font-size: 12px; }
+.tt-ws-suggestion-path { font-family: var(--tt-mono); font-size: 11px; color: var(--tt-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 240px; }
+.tt-ws-auto-open { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; font-size: 12.5px; color: var(--tt-text); cursor: pointer; padding: 2px 0 14px; }
+.tt-ws-auto-open input { accent-color: var(--tt-accent); width: 15px; height: 15px; }
+
 /* responsive */
 @media (max-width: 1180px) {
   .tt-now { width: 270px; flex-basis: 270px; }

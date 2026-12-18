@@ -1,16 +1,11 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
 import { z } from 'zod';
-import {
-  prioritySchema,
-  statusSchema,
-  type JournalType,
-  type Priority,
-  type Status,
-} from '@task-tracker/shared';
+import { prioritySchema, statusSchema } from '@task-tracker/shared';
 import { TrackerError } from '../errors.js';
 import type { Logger } from '../logger.js';
-import type { TrackerService } from '../core/service.js';
+import type { WorkspaceRuntime } from '../workspace.js';
+import type { WorkspaceManager } from '../workspaces.js';
 
 interface ToolResult {
   [key: string]: unknown;
@@ -18,30 +13,52 @@ interface ToolResult {
   isError?: boolean;
 }
 
-const SERVER_INSTRUCTIONS = `Трекер задач проекта. Когда пользователь пишет «начинай», вызывай claim_next_task и работай только над полученной задачей. Ход работы фиксируй через add_note (указывая tools_used). Следуй блоку «Инструменты» из ответа claim_next_task: если рекомендованного инструмента нет в сессии, вызови block_task, а не импровизируй. Перед завершением отметь критерии через check_criterion, прикрепи результат через attach и вызови submit_for_review с отчётом. Побочные находки заноси через create_task (только в Inbox), не выполняй их сам. Никогда не переводи задачу в done, не удаляй задачи и не меняй ai_allowed. Не читай и не редактируй папку tasks/ напрямую — только через инструменты трекера.`;
+const WORKSPACE_PARAM = z
+  .string()
+  .min(1)
+  .optional()
+  .describe(
+    'id workspace (см. list_workspaces). Если не указан — используется активный workspace, выбранный человеком в интерфейсе трекера',
+  );
+
+const SERVER_INSTRUCTIONS = `Трекер задач проекта. Трекер может содержать несколько workspace (проектов): list_workspaces возвращает их список, пути проектов, активный workspace и историю недавних. Активный workspace выбирает человек в интерфейсе трекера; если параметр workspace не передан, инструменты работают с активным workspace. Если пользователь работает над конкретным проектом, передавай workspace=<id> в вызовы инструментов. Когда пользователь пишет «начинай» (возможно с указанием workspace и тега), вызывай claim_next_task с этими параметрами и работай только над полученной задачей. Ход работы фиксируй через add_note (указывая tools_used). Следуй блоку «Инструменты» из ответа claim_next_task: если рекомендованного инструмента нет в сессии, вызови block_task, а не импровизируй. Перед завершением отметь критерии через check_criterion, прикрепи результат через attach и вызови submit_for_review с отчётом. Побочные находки заноси через create_task (только в Inbox), не выполняй их сам. Никогда не переводи задачу в done, не удаляй задачи и не меняй ai_allowed. Не читай и не редактируй папку tasks/ напрямую — только через инструменты трекера.`;
 
 /**
- * Create an MCP server instance with all tracker tools bound to the service.
- * A fresh instance is created per stateless HTTP request.
+ * Create an MCP server instance with all tracker tools bound to the
+ * workspace manager. A fresh instance is created per stateless HTTP request.
  */
-export function createMcpServer(service: TrackerService, logger: Logger): McpServer {
+export function createMcpServer(manager: WorkspaceManager, logger: Logger): McpServer {
   const server = new McpServer(
-    { name: 'task-tracker', version: '1.0.0' },
+    { name: 'task-tracker', version: '1.1.0' },
     { instructions: SERVER_INSTRUCTIONS },
   );
 
   async function runTool(
     name: string,
+    workspaceArg: string | undefined,
     taskId: number | undefined,
-    fn: () => Promise<unknown>,
+    fn: (runtime: WorkspaceRuntime) => Promise<unknown>,
   ): Promise<ToolResult> {
+    let runtime: WorkspaceRuntime | undefined;
     try {
-      const result = await fn();
-      service.logAgentCall(name, taskId, 'ok');
+      runtime = manager.resolveForAgent(workspaceArg);
+      const result = await fn(runtime);
+      runtime.service.logAgentCall(name, taskId, 'ok');
       return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] };
     } catch (error) {
       if (error instanceof TrackerError) {
-        service.logAgentCall(name, taskId, 'error', error.code);
+        if (runtime) {
+          runtime.service.logAgentCall(name, taskId, 'error', error.code);
+        } else {
+          logger.info('mcp call', {
+            actor: 'agent',
+            tool: name,
+            task_id: taskId ?? null,
+            outcome: 'error',
+            code: error.code,
+            detail: error.message,
+          });
+        }
         return { isError: true, content: [{ type: 'text', text: error.message }] };
       }
       logger.error('mcp tool failed', {
@@ -61,16 +78,51 @@ export function createMcpServer(service: TrackerService, logger: Logger): McpSer
   }
 
   server.registerTool(
+    'list_workspaces',
+    {
+      title: 'Список workspace',
+      description:
+        'Возвращает workspace трекера: id, имя, путь проекта, активный ли он, количество задач по статусам и время последнего открытия, а также историю недавних workspace. Активный workspace использует агент, если параметр workspace не передан.',
+      inputSchema: {},
+    },
+    async () => {
+      try {
+        const data = await manager.listWorkspaces();
+        logger.info('mcp call', {
+          actor: 'agent',
+          tool: 'list_workspaces',
+          task_id: null,
+          outcome: 'ok',
+        });
+        return { content: [{ type: 'text', text: JSON.stringify(data, null, 2) }] };
+      } catch (error) {
+        logger.error('mcp tool failed', {
+          tool: 'list_workspaces',
+          error: error instanceof Error ? error.message : String(error),
+        });
+        return {
+          isError: true,
+          content: [{ type: 'text', text: 'Не удалось получить список workspace.' }],
+        };
+      }
+    },
+  );
+
+  server.registerTool(
     'claim_next_task',
     {
       title: 'Взять следующую задачу',
       description:
-        'Атомарно берёт следующую задачу из todo (только доступные ИИ, при необходимости с указанным тегом) по приоритету critical→low, затем по order, затем по id, переводит её в in_progress и возвращает полный контекст: описание, критерии, журнал, godot_refs, вложения, отдельный блок feedback/answer (если задача возвращалась) и блок «Инструменты» с рекомендациями и предупреждениями. Если задач нет или у агента уже есть задача в in_progress — возвращает понятное сообщение.',
+        'Атомарно берёт следующую задачу из todo (только доступные ИИ, при необходимости с указанным тегом) по приоритету critical→low, затем по order, затем по id, переводит её в in_progress и возвращает полный контекст: описание, критерии, журнал, godot_refs, вложения, отдельный блок feedback/answer (если задача возвращалась) и блок «Инструменты» с рекомендациями и предупреждениями. Если задач нет или у агента уже есть задача в in_progress — возвращает понятное сообщение. workspace — id workspace; по умолчанию активный.',
       inputSchema: {
+        workspace: WORKSPACE_PARAM,
         tag: z.string().min(1).optional().describe('Взять задачу только с этим тегом'),
       },
     },
-    async (args) => runTool('claim_next_task', undefined, () => service.agentClaimNext(args)),
+    async (args) =>
+      runTool('claim_next_task', args.workspace, undefined, (rt) =>
+        rt.service.agentClaimNext({ tag: args.tag }),
+      ),
   );
 
   server.registerTool(
@@ -78,8 +130,9 @@ export function createMcpServer(service: TrackerService, logger: Logger): McpSer
     {
       title: 'Список задач',
       description:
-        'Краткий список доступных агенту задач (id, заголовок, статус, приоритет, теги). Скрытые задачи (ai_allowed=false) никогда не возвращаются.',
+        'Краткий список доступных агенту задач workspace (id, заголовок, статус, приоритет, теги). Скрытые задачи (ai_allowed=false) никогда не возвращаются. workspace — id workspace; по умолчанию активный.',
       inputSchema: {
+        workspace: WORKSPACE_PARAM,
         status: statusSchema.optional().describe('Фильтр по статусу'),
         tag: z.string().min(1).optional().describe('Фильтр по тегу'),
         limit: z
@@ -91,7 +144,10 @@ export function createMcpServer(service: TrackerService, logger: Logger): McpSer
           .describe('Максимум задач (по умолчанию 100)'),
       },
     },
-    async (args) => runTool('list_tasks', undefined, () => service.agentListTasks(args)),
+    async (args) =>
+      runTool('list_tasks', args.workspace, undefined, (rt) =>
+        rt.service.agentListTasks({ status: args.status, tag: args.tag, limit: args.limit }),
+      ),
   );
 
   server.registerTool(
@@ -99,12 +155,16 @@ export function createMcpServer(service: TrackerService, logger: Logger): McpSer
     {
       title: 'Полная карточка задачи',
       description:
-        'Полная карточка доступной задачи: описание, критерии, журнал, godot_refs, вложения, подсказки по инструментам. Для скрытой или несуществующей задачи возвращает одинаковую ошибку «не найдена».',
+        'Полная карточка доступной задачи workspace: описание, критерии, журнал, godot_refs, вложения, подсказки по инструментам. Для скрытой или несуществующей задачи возвращает одинаковую ошибку «не найдена». workspace — id workspace; по умолчанию активный.',
       inputSchema: {
+        workspace: WORKSPACE_PARAM,
         id: z.number().int().positive().describe('id задачи'),
       },
     },
-    async (args) => runTool('get_task', args.id, () => service.agentGetTask(args)),
+    async (args) =>
+      runTool('get_task', args.workspace, args.id, (rt) =>
+        rt.service.agentGetTask({ id: args.id }),
+      ),
   );
 
   server.registerTool(
@@ -112,8 +172,9 @@ export function createMcpServer(service: TrackerService, logger: Logger): McpSer
     {
       title: 'Создать задачу',
       description:
-        'Создаёт новую задачу в Inbox (created_by=agent, ai_allowed=true). Перед созданием ищет похожие заголовки среди видимых задач; при совпадении отказывает и возвращает похожие id. Повтор с force=true создаёт задачу. Используй для побочных находок, а не для выполнения работы.',
+        'Создаёт новую задачу в Inbox workspace (created_by=agent, ai_allowed=true). Перед созданием ищет похожие заголовки среди видимых задач; при совпадении отказывает и возвращает похожие id. Повтор с force=true создаёт задачу. Используй для побочных находок, а не для выполнения работы. workspace — id workspace; по умолчанию активный.',
       inputSchema: {
+        workspace: WORKSPACE_PARAM,
         title: z.string().min(1).describe('Заголовок задачи'),
         description: z.string().optional().describe('Описание в markdown'),
         priority: prioritySchema.optional().describe('Приоритет (по умолчанию normal)'),
@@ -123,7 +184,12 @@ export function createMcpServer(service: TrackerService, logger: Logger): McpSer
         force: z.boolean().optional().describe('Создать несмотря на похожие задачи'),
       },
     },
-    async (args) => runTool('create_task', undefined, () => service.agentCreateTask(args)),
+    async (args) => {
+      const { workspace, ...input } = args;
+      return runTool('create_task', workspace, undefined, (rt) =>
+        rt.service.agentCreateTask(input),
+      );
+    },
   );
 
   server.registerTool(
@@ -131,8 +197,9 @@ export function createMcpServer(service: TrackerService, logger: Logger): McpSer
     {
       title: 'Добавить заметку в журнал',
       description:
-        'Добавляет запись типа note в журнал задачи. Доступно для задач в todo, in_progress и review. Журнал append-only: прошлые записи изменить нельзя. Список использованных инструментов сохраняется в записи.',
+        'Добавляет запись типа note в журнал задачи workspace. Доступно для задач в todo, in_progress и review. Журнал append-only: прошлые записи изменить нельзя. Список использованных инструментов сохраняется в записи. workspace — id workspace; по умолчанию активный.',
       inputSchema: {
+        workspace: WORKSPACE_PARAM,
         id: z.number().int().positive().describe('id задачи'),
         text: z.string().min(1).describe('Текст заметки'),
         tools_used: z
@@ -141,7 +208,10 @@ export function createMcpServer(service: TrackerService, logger: Logger): McpSer
           .describe('Имена инструментов, которые использовались'),
       },
     },
-    async (args) => runTool('add_note', args.id, () => service.agentAddNote(args)),
+    async (args) => {
+      const { workspace, ...input } = args;
+      return runTool('add_note', workspace, args.id, (rt) => rt.service.agentAddNote(input));
+    },
   );
 
   server.registerTool(
@@ -149,14 +219,20 @@ export function createMcpServer(service: TrackerService, logger: Logger): McpSer
     {
       title: 'Отметить критерий готовности',
       description:
-        'Отмечает (или снимает отметку) критерий готовности по порядковому номеру с 1. Доступно только для задачи в in_progress.',
+        'Отмечает (или снимает отметку) критерий готовности по порядковому номеру с 1. Доступно только для задачи в in_progress. workspace — id workspace; по умолчанию активный.',
       inputSchema: {
+        workspace: WORKSPACE_PARAM,
         id: z.number().int().positive().describe('id задачи'),
         index: z.number().int().positive().describe('Номер критерия с 1'),
         checked: z.boolean().optional().describe('Отметить (true, по умолчанию) или снять (false)'),
       },
     },
-    async (args) => runTool('check_criterion', args.id, () => service.agentCheckCriterion(args)),
+    async (args) => {
+      const { workspace, ...input } = args;
+      return runTool('check_criterion', workspace, args.id, (rt) =>
+        rt.service.agentCheckCriterion(input),
+      );
+    },
   );
 
   server.registerTool(
@@ -164,14 +240,18 @@ export function createMcpServer(service: TrackerService, logger: Logger): McpSer
     {
       title: 'Прикрепить файл',
       description:
-        'Копирует файл из проекта в attachments/<id>/ задачи. Путь должен находиться внутри PROJECT_DIR (относительные пути считаются от PROJECT_DIR); файлы из папки задач прикреплять нельзя. Доступно для задач в todo, in_progress и review. Разрешены изображения, текст, json, pdf; лимит размера 10 МБ. Возвращает относительный путь для add_note/submit_for_review.',
+        'Копирует файл из проекта workspace в attachments/<id>/ задачи. Путь должен находиться внутри PROJECT_DIR этого workspace (относительные пути считаются от PROJECT_DIR); файлы из папки задач прикреплять нельзя. Доступно для задач в todo, in_progress и review. Разрешены изображения, текст, json, pdf; лимит размера 10 МБ. Возвращает относительный путь для add_note/submit_for_review. workspace — id workspace; по умолчанию активный.',
       inputSchema: {
+        workspace: WORKSPACE_PARAM,
         id: z.number().int().positive().describe('id задачи'),
-        path: z.string().min(1).describe('Путь к файлу внутри PROJECT_DIR'),
+        path: z.string().min(1).describe('Путь к файлу внутри проекта workspace'),
         caption: z.string().optional().describe('Подпись к вложению'),
       },
     },
-    async (args) => runTool('attach', args.id, () => service.agentAttach(args)),
+    async (args) => {
+      const { workspace, ...input } = args;
+      return runTool('attach', workspace, args.id, (rt) => rt.service.agentAttach(input));
+    },
   );
 
   server.registerTool(
@@ -179,8 +259,9 @@ export function createMcpServer(service: TrackerService, logger: Logger): McpSer
     {
       title: 'Отправить на проверку',
       description:
-        'Переводит задачу из in_progress в review и пишет запись report с отчётом и ссылками на вложения. Отчёт обязателен. Если есть невыполненные критерии, возвращает предупреждение, но отправка не блокируется. Закрыть задачу (done) может только человек.',
+        'Переводит задачу workspace из in_progress в review и пишет запись report с отчётом и ссылками на вложения. Отчёт обязателен. Если есть невыполненные критерии, возвращает предупреждение, но отправка не блокируется. Закрыть задачу (done) может только человек. workspace — id workspace; по умолчанию активный.',
       inputSchema: {
+        workspace: WORKSPACE_PARAM,
         id: z.number().int().positive().describe('id задачи'),
         summary: z.string().min(1).describe('Отчёт о выполненной работе'),
         attachment_paths: z
@@ -189,7 +270,12 @@ export function createMcpServer(service: TrackerService, logger: Logger): McpSer
           .describe('Пути вложений из attach (например attachments/42/screenshot.png)'),
       },
     },
-    async (args) => runTool('submit_for_review', args.id, () => service.agentSubmitForReview(args)),
+    async (args) => {
+      const { workspace, ...input } = args;
+      return runTool('submit_for_review', workspace, args.id, (rt) =>
+        rt.service.agentSubmitForReview(input),
+      );
+    },
   );
 
   server.registerTool(
@@ -197,13 +283,17 @@ export function createMcpServer(service: TrackerService, logger: Logger): McpSer
     {
       title: 'Заблокировать задачу',
       description:
-        'Переводит задачу из in_progress в blocked и записывает вопрос человеку (тип question). Обязательно используй, если не хватает инструмента, данных или нужно решение человека.',
+        'Переводит задачу workspace из in_progress в blocked и записывает вопрос человеку (тип question). Обязательно используй, если не хватает инструмента, данных или нужно решение человека. workspace — id workspace; по умолчанию активный.',
       inputSchema: {
+        workspace: WORKSPACE_PARAM,
         id: z.number().int().positive().describe('id задачи'),
         question: z.string().min(1).describe('Конкретный вопрос человеку'),
       },
     },
-    async (args) => runTool('block_task', args.id, () => service.agentBlockTask(args)),
+    async (args) => {
+      const { workspace, ...input } = args;
+      return runTool('block_task', workspace, args.id, (rt) => rt.service.agentBlockTask(input));
+    },
   );
 
   server.registerTool(
@@ -211,10 +301,15 @@ export function createMcpServer(service: TrackerService, logger: Logger): McpSer
     {
       title: 'Обзор инструментов',
       description:
-        'Возвращает снимок инструментов (tools-snapshot.json), пометки человека (tools-config.yaml), возраст снимка и предупреждение, если снимок устарел или невалиден. Трекер не сканирует harness автоматически.',
-      inputSchema: {},
+        'Возвращает снимок инструментов workspace (tools-snapshot.json в его tasks/), пометки человека (tools-config.yaml), возраст снимка и предупреждение, если снимок устарел или невалиден. Трекер не сканирует harness автоматически. workspace — id workspace; по умолчанию активный.',
+      inputSchema: {
+        workspace: WORKSPACE_PARAM,
+      },
     },
-    async () => runTool('get_tools_overview', undefined, () => service.agentGetToolsOverview()),
+    async (args) =>
+      runTool('get_tools_overview', args.workspace, undefined, (rt) =>
+        rt.service.agentGetToolsOverview(),
+      ),
   );
 
   server.registerTool(
@@ -222,11 +317,15 @@ export function createMcpServer(service: TrackerService, logger: Logger): McpSer
     {
       title: 'Проверить снимок инструментов',
       description:
-        'Проверяет файл tasks/tools-snapshot.json по схеме и возвращает список ошибок (или valid: true). Вызывай после записи снимка и исправляй ошибки. Невалидный файл не заменяет предыдущий валидный снимок.',
-      inputSchema: {},
+        'Проверяет файл tools-snapshot.json в tasks/ workspace по схеме и возвращает список ошибок (или valid: true). Вызывай после записи снимка и исправляй ошибки. Невалидный файл не заменяет предыдущий валидный снимок. workspace — id workspace; по умолчанию активный.',
+      inputSchema: {
+        workspace: WORKSPACE_PARAM,
+      },
     },
-    async () =>
-      runTool('validate_tools_snapshot', undefined, () => service.agentValidateSnapshot()),
+    async (args) =>
+      runTool('validate_tools_snapshot', args.workspace, undefined, (rt) =>
+        rt.service.agentValidateSnapshot(),
+      ),
   );
 
   return server;
@@ -235,10 +334,10 @@ export function createMcpServer(service: TrackerService, logger: Logger): McpSer
 /** Handle one stateless Streamable HTTP MCP request. */
 export async function handleMcpRequest(
   request: Request,
-  service: TrackerService,
+  manager: WorkspaceManager,
   logger: Logger,
 ): Promise<Response> {
-  const server = createMcpServer(service, logger);
+  const server = createMcpServer(manager, logger);
   const transport = new WebStandardStreamableHTTPServerTransport({
     sessionIdGenerator: undefined,
     enableJsonResponse: true,
@@ -254,5 +353,3 @@ export async function handleMcpRequest(
     }
   }
 }
-
-export type { JournalType, Priority, Status };

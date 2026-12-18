@@ -8,3 +8,4 @@ coverage/
 *.tsbuildinfo
 tracker.config.local.json
 .shots/
+.task-tracker-state.json

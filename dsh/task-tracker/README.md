@@ -3,7 +3,7 @@
 This folder is a local DeepSeek Harness bundle that:
 
 1. connects the tracker's MCP endpoint (`http://127.0.0.1:4317/mcp`) as server `tasktracker` (tools `mcp__tasktracker__*`, on-demand loading);
-2. adds a native **Task tracker** page to the left sidebar (slot `main` + `sidebar.panellist`), built from the same React UI as the standalone web app;
+2. adds a native **Task tracker** page to the left sidebar (slot `main` + `sidebar.panellist`), built from the same React UI as the standalone web app, with a workspace chooser (recent workspaces, add by folder or from the DeepSeek Harness workspace list) and the previous workspace opened by default;
 3. offers an "open in browser tab" button that opens `http://127.0.0.1:4317` in DSH's right-sidebar Browser (Electron webview on Desktop).
 
 ## Install
@@ -13,7 +13,7 @@ Option A — Plugins manager (Desktop / Web GUI):
 1. Open **Plugins** → **Add plugin** (or the plugin install dialog).
 2. Choose the local directory `dsh/task-tracker` of this repository.
 3. Enable the bundle if it is not enabled automatically.
-4. Start the tracker server (`npm start` in the repository root) and open the **Task tracker** entry in the left sidebar, or ask the agent to use `mcp__tasktracker__claim_next_task`.
+4. Start the tracker server (`npm start` in the repository root) and open the **Task tracker** entry in the left sidebar. The first page lets you pick or add a workspace (DeepSeek Harness workspaces "From DeepSeek Harness" are listed as one-click suggestions); afterwards the previous workspace opens by default. The agent uses the active workspace (the last one opened) unless it passes `workspace` explicitly — see `list_workspaces`.
 
 Option B — profile patch (advanced): add the bundle directory to `dsh.profile.bundles` or install it with the harness CLI; the bundle patch inserts the MCP row and the client row.
 

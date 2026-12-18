@@ -44,6 +44,43 @@ export interface SchedulerStatus {
   errors: string[];
 }
 
+export interface WorkspaceCounts {
+  inbox: number;
+  todo: number;
+  in_progress: number;
+  review: number;
+  blocked: number;
+  done: number;
+  total: number;
+  invalid: number;
+}
+
+export interface WorkspaceInfo {
+  id: string;
+  name: string;
+  projectDir: string;
+  tasksDir: string;
+  active: boolean;
+  source: 'config' | 'state';
+  last_used_at: string | null;
+  counts: WorkspaceCounts;
+}
+
+export interface WorkspaceListResponse {
+  workspaces: WorkspaceInfo[];
+  active: string;
+  default: string;
+  lastWorkspace: string | null;
+  recent: string[];
+}
+
+export interface DshWorkspaceSuggestion {
+  title: string;
+  path: string;
+  registered: boolean;
+  workspaceId?: string;
+}
+
 export class ApiError extends Error {
   readonly status: number;
   readonly code: string;
@@ -76,26 +113,37 @@ async function parseError(response: Response): Promise<ApiError> {
   return new ApiError(response.status, code, message);
 }
 
-/** REST + SSE client. `base` is '' for same-origin or 'http://127.0.0.1:4317' in DSH. */
+/**
+ * REST + SSE client. `base` is '' for same-origin or 'http://127.0.0.1:4317'
+ * in DeepSeek Harness. With `workspaceId` all data calls are scoped to
+ * `/api/workspaces/<id>`; without it, the client talks to the root workspace
+ * endpoints (list/open/add) and the legacy active-workspace routes.
+ */
 export class TrackerClient {
   readonly base: string;
+  readonly workspaceId: string | null;
 
-  constructor(base = '') {
+  constructor(base = '', workspaceId: string | null = null) {
     this.base = base.replace(/\/+$/, '');
+    this.workspaceId = workspaceId;
+  }
+
+  private get apiRoot(): string {
+    return this.workspaceId ? `/api/workspaces/${encodeURIComponent(this.workspaceId)}` : '/api';
   }
 
   get eventsUrl(): string {
-    return `${this.base}/events`;
+    return this.workspaceId ? `${this.base}${this.apiRoot}/events` : `${this.base}/events`;
   }
 
   attachmentUrl(taskId: number, name: string): string {
-    return `${this.base}/api/tasks/${taskId}/attachments/${encodeURIComponent(name)}`;
+    return `${this.base}${this.apiRoot}/tasks/${taskId}/attachments/${encodeURIComponent(name)}`;
   }
 
-  private async request<T>(method: string, path: string, body?: unknown): Promise<T> {
+  private async raw<T>(method: string, fullPath: string, body?: unknown): Promise<T> {
     let response: Response;
     try {
-      response = await fetch(`${this.base}${path}`, {
+      response = await fetch(`${this.base}${fullPath}`, {
         method,
         headers: body !== undefined ? { 'Content-Type': 'application/json' } : undefined,
         body: body !== undefined ? JSON.stringify(body) : undefined,
@@ -113,10 +161,39 @@ export class TrackerClient {
     }
   }
 
-  async health(): Promise<{ ok: boolean }> {
-    return this.request('GET', '/api/health');
+  private request<T>(method: string, path: string, body?: unknown): Promise<T> {
+    return this.raw<T>(method, `${this.apiRoot}${path}`, body);
   }
 
+  // ── root / workspace endpoints ───────────────────────────────────────────
+  async health(): Promise<{ ok: boolean }> {
+    return this.raw('GET', '/api/health');
+  }
+
+  async listWorkspaces(): Promise<WorkspaceListResponse> {
+    return this.raw('GET', '/api/workspaces');
+  }
+
+  async openWorkspace(id: string): Promise<WorkspaceListResponse> {
+    return this.raw('POST', `/api/workspaces/${encodeURIComponent(id)}/open`);
+  }
+
+  async addWorkspace(input: {
+    projectDir: string;
+    name?: string;
+  }): Promise<WorkspaceListResponse & { created: boolean; workspace: WorkspaceInfo }> {
+    return this.raw('POST', '/api/workspaces', input);
+  }
+
+  async removeWorkspace(id: string): Promise<WorkspaceListResponse> {
+    return this.raw('DELETE', `/api/workspaces/${encodeURIComponent(id)}`);
+  }
+
+  async dshWorkspaces(): Promise<{ available: DshWorkspaceSuggestion[] }> {
+    return this.raw('GET', '/api/dsh/workspaces');
+  }
+
+  // ── workspace-scoped data ────────────────────────────────────────────────
   async listTasks(filter: TaskFilter = {}): Promise<TaskListResult> {
     const params = new URLSearchParams();
     if (filter.status) params.set('status', filter.status);
@@ -124,30 +201,30 @@ export class TrackerClient {
     if (filter.aiAllowed !== undefined) params.set('ai_allowed', String(filter.aiAllowed));
     if (filter.search) params.set('search', filter.search);
     const qs = params.toString();
-    return this.request('GET', `/api/tasks${qs ? `?${qs}` : ''}`);
+    return this.request('GET', `/tasks${qs ? `?${qs}` : ''}`);
   }
 
   async getTask(id: number): Promise<TaskView> {
-    const result = await this.request<{ task: TaskView }>('GET', `/api/tasks/${id}`);
+    const result = await this.request<{ task: TaskView }>('GET', `/tasks/${id}`);
     return result.task;
   }
 
   async createTask(input: Partial<CreateTaskHumanInput> & { title: string }): Promise<TaskView> {
-    const result = await this.request<{ task: TaskView }>('POST', '/api/tasks', input);
+    const result = await this.request<{ task: TaskView }>('POST', '/tasks', input);
     return result.task;
   }
 
   async updateTask(id: number, patch: UpdateTaskHumanInput): Promise<TaskView> {
-    const result = await this.request<{ task: TaskView }>('PATCH', `/api/tasks/${id}`, patch);
+    const result = await this.request<{ task: TaskView }>('PATCH', `/tasks/${id}`, patch);
     return result.task;
   }
 
   async deleteTask(id: number): Promise<void> {
-    await this.request('DELETE', `/api/tasks/${id}`);
+    await this.request('DELETE', `/tasks/${id}`);
   }
 
   async moveTask(id: number, input: MoveTaskHumanInput): Promise<TaskView> {
-    const result = await this.request<{ task: TaskView }>('POST', `/api/tasks/${id}/move`, input);
+    const result = await this.request<{ task: TaskView }>('POST', `/tasks/${id}/move`, input);
     return result.task;
   }
 
@@ -156,7 +233,7 @@ export class TrackerClient {
     type: 'comment' | 'feedback' | 'answer',
     text: string,
   ): Promise<TaskView> {
-    const result = await this.request<{ task: TaskView }>('POST', `/api/tasks/${id}/journal`, {
+    const result = await this.request<{ task: TaskView }>('POST', `/tasks/${id}/journal`, {
       type,
       text,
     });
@@ -164,26 +241,26 @@ export class TrackerClient {
   }
 
   async acceptTask(id: number): Promise<TaskView> {
-    const result = await this.request<{ task: TaskView }>('POST', `/api/tasks/${id}/accept`);
+    const result = await this.request<{ task: TaskView }>('POST', `/tasks/${id}/accept`);
     return result.task;
   }
 
   async returnTask(id: number, comment: string): Promise<TaskView> {
-    const result = await this.request<{ task: TaskView }>('POST', `/api/tasks/${id}/return`, {
+    const result = await this.request<{ task: TaskView }>('POST', `/tasks/${id}/return`, {
       comment,
     });
     return result.task;
   }
 
   async answerTask(id: number, answer: string): Promise<TaskView> {
-    const result = await this.request<{ task: TaskView }>('POST', `/api/tasks/${id}/answer`, {
+    const result = await this.request<{ task: TaskView }>('POST', `/tasks/${id}/answer`, {
       answer,
     });
     return result.task;
   }
 
   async bulkAiAllowed(ids: number[], aiAllowed: boolean): Promise<{ tasks: TaskView[] }> {
-    return this.request('POST', '/api/tasks/bulk-ai-allowed', { ids, ai_allowed: aiAllowed });
+    return this.request('POST', '/tasks/bulk-ai-allowed', { ids, ai_allowed: aiAllowed });
   }
 
   async uploadAttachment(
@@ -196,7 +273,7 @@ export class TrackerClient {
     if (caption && caption.trim() !== '') form.append('caption', caption.trim());
     let response: Response;
     try {
-      response = await fetch(`${this.base}/api/tasks/${id}/attachments`, {
+      response = await fetch(`${this.base}${this.apiRoot}/tasks/${id}/attachments`, {
         method: 'POST',
         body: form,
       });
@@ -208,19 +285,19 @@ export class TrackerClient {
   }
 
   async getTools(): Promise<ToolsOverview> {
-    return this.request('GET', '/api/tools');
+    return this.request('GET', '/tools');
   }
 
   async saveToolsConfig(config: ToolsConfig): Promise<ToolsOverview> {
-    return this.request('PUT', '/api/tools/config', config);
+    return this.request('PUT', '/tools/config', config);
   }
 
   async getScheduler(): Promise<SchedulerStatus> {
-    return this.request('GET', '/api/scheduler');
+    return this.request('GET', '/scheduler');
   }
 
   async runScheduler(): Promise<{ created: number[]; status: SchedulerStatus }> {
-    return this.request('POST', '/api/scheduler/run');
+    return this.request('POST', '/scheduler/run');
   }
 }
 

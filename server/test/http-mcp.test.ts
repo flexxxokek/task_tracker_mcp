@@ -359,7 +359,7 @@ describe('MCP endpoint', () => {
     await ctx.cleanup();
   });
 
-  it('exposes all 11 tools with descriptions and schemas', async () => {
+  it('exposes all 12 tools with descriptions and schemas', async () => {
     const { tools } = await client.listTools();
     const names = tools.map((t) => t.name).sort();
     expect(names).toEqual(
@@ -373,6 +373,7 @@ describe('MCP endpoint', () => {
         'get_task',
         'get_tools_overview',
         'list_tasks',
+        'list_workspaces',
         'submit_for_review',
         'validate_tools_snapshot',
       ].sort(),
@@ -618,6 +619,6 @@ describe('MCP endpoint', () => {
     // correct token works through the real MCP client
     client = await connectMcp(url(), 'super-secret');
     const { tools } = await client.listTools();
-    expect(tools).toHaveLength(11);
+    expect(tools).toHaveLength(12);
   });
 });

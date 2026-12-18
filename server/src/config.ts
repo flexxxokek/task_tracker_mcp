@@ -1,15 +1,36 @@
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
+import { slugifyTitle } from './core/slug.js';
 
-export interface TrackerConfig {
+export interface WorkspaceConfig {
+  id: string;
+  name: string;
   projectDir: string;
   tasksDir: string;
+  itemsPrivateMode: boolean;
+}
+
+export interface TrackerConfig {
+  /** All configured workspaces (at least one). */
+  workspaces: WorkspaceConfig[];
+  defaultWorkspace: string;
+  /** Persistent UI/MCP state: active workspace, recent history, workspaces added from the UI. */
+  stateFile: string;
+  /** DeepSeek Harness workspace storage, used only for the "add from DSH" suggestions. */
+  dshWorkspacesFile: string;
+  /**
+   * @deprecated legacy mirrors of the default workspace, kept for callers that
+   * still read the single-workspace fields.
+   */
+  projectDir: string;
+  tasksDir: string;
+  itemsPrivateMode: boolean;
   host: string;
   port: number;
   agentToken: string | null;
   snapshotMaxAgeHours: number;
   similarityThreshold: number;
-  itemsPrivateMode: boolean;
   maxAttachmentBytes: number;
   allowedOrigins: string[];
   logLevel: 'debug' | 'info' | 'warn' | 'error';
@@ -18,6 +39,8 @@ export interface TrackerConfig {
 }
 
 export class ConfigError extends Error {}
+
+const WORKSPACE_ID = /^[a-z0-9][a-z0-9_-]*$/;
 
 function parseBool(value: unknown, key: string): boolean {
   if (typeof value === 'boolean') return value;
@@ -45,6 +68,71 @@ function parseStringList(value: unknown): string[] {
       .filter(Boolean);
   }
   return [];
+}
+
+function parseWorkspaceEntries(
+  raw: unknown,
+  baseDir: string,
+  globalPrivate: boolean,
+): WorkspaceConfig[] {
+  if (!Array.isArray(raw)) {
+    throw new ConfigError(
+      'WORKSPACES должен быть массивом объектов { id?, name?, projectDir, tasksDir? }',
+    );
+  }
+  const taken = new Set<string>();
+  const result: WorkspaceConfig[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) {
+      throw new ConfigError('Каждый элемент WORKSPACES должен быть объектом');
+    }
+    const entry = item as Record<string, unknown>;
+    if (typeof entry.projectDir !== 'string' || entry.projectDir.trim() === '') {
+      throw new ConfigError('У workspace в WORKSPACES обязателен projectDir (строка с путём)');
+    }
+    const projectDir = path.resolve(baseDir, entry.projectDir);
+    const explicitId = entry.id !== undefined && entry.id !== null && String(entry.id) !== '';
+    let id: string;
+    if (explicitId) {
+      id = String(entry.id);
+      if (!WORKSPACE_ID.test(id)) {
+        throw new ConfigError(
+          `Некорректный id workspace «${id}»: используйте латиницу в нижнем регистре, цифры, «-» и «_»`,
+        );
+      }
+      if (taken.has(id)) throw new ConfigError(`Повторяющийся id workspace: ${id}`);
+    } else {
+      const source =
+        typeof entry.name === 'string' && entry.name.trim() !== ''
+          ? entry.name
+          : path.basename(projectDir) || 'workspace';
+      const base = slugifyTitle(source, 40) || 'workspace';
+      id = base;
+      let n = 2;
+      while (taken.has(id)) {
+        id = `${base}-${n}`;
+        n += 1;
+      }
+    }
+    taken.add(id);
+    const name =
+      typeof entry.name === 'string' && entry.name.trim() !== ''
+        ? entry.name.trim()
+        : path.basename(projectDir) || id;
+    const tasksDir =
+      typeof entry.tasksDir === 'string' && entry.tasksDir.trim() !== ''
+        ? path.resolve(baseDir, entry.tasksDir)
+        : path.join(projectDir, 'tasks');
+    const itemsPrivateMode =
+      entry.itemsPrivateMode !== undefined
+        ? parseBool(entry.itemsPrivateMode, `WORKSPACES[${id}].itemsPrivateMode`)
+        : globalPrivate;
+    result.push({ id, name, projectDir, tasksDir, itemsPrivateMode });
+  }
+  if (result.length === 0) {
+    throw new ConfigError('WORKSPACES не должен быть пустым массивом');
+  }
+  return result;
 }
 
 export interface LoadConfigOptions {
@@ -90,16 +178,7 @@ export function loadConfig(options: LoadConfigOptions = {}): TrackerConfig {
     return undefined;
   };
 
-  const projectPick = pick('PROJECT_DIR');
-  const projectRaw = projectPick ? String(projectPick.value) : './example';
-  const projectDir = path.resolve(projectPick?.fromEnv ? cwd : configDir, projectRaw);
-
-  const tasksPick = pick('TASKS_DIR');
-  const tasksDir = tasksPick
-    ? path.resolve(tasksPick.fromEnv ? cwd : configDir, String(tasksPick.value))
-    : path.join(projectDir, 'tasks');
-
-  const host = pick('HOST')?.value ?? '127.0.0.1';
+  const host = String(pick('HOST')?.value ?? '127.0.0.1');
   const port = parseNumber(pick('PORT')?.value ?? 4317, 'PORT');
   if (!Number.isInteger(port) || port < 0 || port > 65535) {
     throw new ConfigError(`PORT вне диапазона: ${port}`);
@@ -139,15 +218,105 @@ export function loadConfig(options: LoadConfigOptions = {}): TrackerConfig {
     ? path.resolve(webDistPick.fromEnv ? cwd : configDir, String(webDistPick.value))
     : path.join(rootDir, 'web', 'dist');
 
+  // ── workspaces ───────────────────────────────────────────────────────────
+  let rawWorkspaces: unknown;
+  let workspacesBaseDir = configDir;
+  const workspacesFilePick = pick('WORKSPACES_FILE');
+  if (workspacesFilePick) {
+    const wsFile = path.resolve(
+      workspacesFilePick.fromEnv ? cwd : configDir,
+      String(workspacesFilePick.value),
+    );
+    workspacesBaseDir = path.dirname(wsFile);
+    try {
+      const parsedFile: unknown = JSON.parse(fs.readFileSync(wsFile, 'utf8'));
+      rawWorkspaces =
+        parsedFile && typeof parsedFile === 'object' && !Array.isArray(parsedFile)
+          ? (parsedFile as Record<string, unknown>).workspaces
+          : parsedFile;
+    } catch (error) {
+      throw new ConfigError(
+        `Не удалось прочитать WORKSPACES_FILE ${wsFile}: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
+  } else {
+    const wsPick = pick('WORKSPACES');
+    if (wsPick) {
+      if (wsPick.fromEnv && typeof wsPick.value === 'string') {
+        try {
+          rawWorkspaces = JSON.parse(wsPick.value);
+        } catch (error) {
+          throw new ConfigError(
+            `WORKSPACES (env) должен быть корректным JSON: ${error instanceof Error ? error.message : String(error)}`,
+          );
+        }
+      } else {
+        rawWorkspaces = wsPick.value;
+      }
+      if (wsPick.fromEnv) workspacesBaseDir = cwd;
+    }
+  }
+
+  let workspaces: WorkspaceConfig[];
+  if (rawWorkspaces !== undefined) {
+    workspaces = parseWorkspaceEntries(rawWorkspaces, workspacesBaseDir, itemsPrivateMode);
+  } else {
+    const projectPick = pick('PROJECT_DIR');
+    const projectRaw = projectPick ? String(projectPick.value) : './example';
+    const projectDir = path.resolve(projectPick?.fromEnv ? cwd : configDir, projectRaw);
+    const tasksPick = pick('TASKS_DIR');
+    const tasksDir = tasksPick
+      ? path.resolve(tasksPick.fromEnv ? cwd : configDir, String(tasksPick.value))
+      : path.join(projectDir, 'tasks');
+    workspaces = [
+      {
+        id: 'default',
+        name: path.basename(projectDir) || 'default',
+        projectDir,
+        tasksDir,
+        itemsPrivateMode,
+      },
+    ];
+  }
+
+  const defaultPick = pick('DEFAULT_WORKSPACE');
+  let defaultWorkspace: string;
+  if (defaultPick !== undefined) {
+    defaultWorkspace = String(defaultPick.value);
+    if (!workspaces.some((w) => w.id === defaultWorkspace)) {
+      throw new ConfigError(
+        `DEFAULT_WORKSPACE «${defaultWorkspace}» не найден. Доступные: ${workspaces.map((w) => w.id).join(', ')}`,
+      );
+    }
+  } else {
+    defaultWorkspace = workspaces[0].id;
+  }
+
+  const statePick = pick('STATE_FILE');
+  const stateFile = statePick
+    ? path.resolve(statePick.fromEnv ? cwd : configDir, String(statePick.value))
+    : path.join(configDir, '.task-tracker-state.json');
+
+  const dshPick = pick('DSH_WORKSPACES_FILE');
+  const dshWorkspacesFile = dshPick
+    ? path.resolve(dshPick.fromEnv ? cwd : configDir, String(dshPick.value))
+    : path.join(os.homedir(), '.dsh', 'storages', 'workspace.json');
+
+  const primary = workspaces.find((w) => w.id === defaultWorkspace) ?? workspaces[0];
+
   return {
-    projectDir,
-    tasksDir,
-    host: String(host),
+    workspaces,
+    defaultWorkspace,
+    stateFile,
+    dshWorkspacesFile,
+    projectDir: primary.projectDir,
+    tasksDir: primary.tasksDir,
+    itemsPrivateMode: primary.itemsPrivateMode,
+    host,
     port,
     agentToken,
     snapshotMaxAgeHours,
     similarityThreshold,
-    itemsPrivateMode,
     maxAttachmentBytes: Math.floor(maxAttachmentMb * 1024 * 1024),
     allowedOrigins,
     logLevel,
