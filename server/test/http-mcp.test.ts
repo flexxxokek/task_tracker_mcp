@@ -359,7 +359,7 @@ describe('MCP endpoint', () => {
     await ctx.cleanup();
   });
 
-  it('exposes all 12 tools with descriptions and schemas', async () => {
+  it('exposes all 13 tools with descriptions and schemas', async () => {
     const { tools } = await client.listTools();
     const names = tools.map((t) => t.name).sort();
     expect(names).toEqual(
@@ -369,6 +369,7 @@ describe('MCP endpoint', () => {
         'block_task',
         'check_criterion',
         'claim_next_task',
+        'claim_task',
         'create_task',
         'get_task',
         'get_tools_overview',
@@ -538,6 +539,50 @@ describe('MCP endpoint', () => {
     expect(claim.task.title).toBe('Видимая');
   });
 
+  it('claim_task claims a specific todo task by id over MCP', async () => {
+    const a = await fetch(`${url()}/api/tasks`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ title: 'Низкий приоритет', priority: 'low' }),
+    });
+    const aId = ((await a.json()) as { task: { id: number } }).task.id;
+    const b = await fetch(`${url()}/api/tasks`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ title: 'Критичная задача', priority: 'critical' }),
+    });
+    const bId = ((await b.json()) as { task: { id: number } }).task.id;
+
+    const claimedA = jsonOf<{
+      claimed: boolean;
+      task: { id: number; status: string };
+      tools: { text: string };
+      feedback: unknown[];
+    }>(await call('claim_task', { id: aId }));
+    expect(claimedA.claimed).toBe(true);
+    expect(claimedA.task.id).toBe(aId);
+    expect(claimedA.task.status).toBe('in_progress');
+    expect(claimedA.tools.text).toContain('## Инструменты');
+    expect(claimedA.feedback).toEqual([]);
+
+    // even the critical task cannot be taken while another task is in progress
+    const other = jsonOf<{ claimed: boolean; reason: string; message: string }>(
+      await call('claim_task', { id: bId }),
+    );
+    expect(other.claimed).toBe(false);
+    expect(other.reason).toBe('already_in_progress');
+    expect(other.message).toContain(String(aId));
+
+    // review/done tasks are rejected with a clear message
+    await call('submit_for_review', { id: aId, summary: 'Готово' });
+    const review = jsonOf<{ claimed: boolean; reason: string; message: string }>(
+      await call('claim_task', { id: aId }),
+    );
+    expect(review.claimed).toBe(false);
+    expect(review.reason).toBe('not_todo');
+    expect(review.message).toContain('todo');
+  });
+
   it('create_task checks similar titles and force creates an inbox card', async () => {
     await fetch(`${url()}/api/tasks`, {
       method: 'POST',
@@ -619,6 +664,6 @@ describe('MCP endpoint', () => {
     // correct token works through the real MCP client
     client = await connectMcp(url(), 'super-secret');
     const { tools } = await client.listTools();
-    expect(tools).toHaveLength(12);
+    expect(tools).toHaveLength(13);
   });
 });

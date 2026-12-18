@@ -1,5 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { TrackerClient, type DshWorkspaceSuggestion, type WorkspaceListResponse } from './data';
+import {
+  TrackerClient,
+  type DshWorkspaceSuggestion,
+  type HandoffHandler,
+  type WorkspaceListResponse,
+} from './data';
 import { TRACKER_CSS } from './styles';
 import { Icon } from './ui';
 import { WorkspaceBoard } from './WorkspaceBoard';
@@ -17,6 +22,8 @@ export interface TrackerAppProps {
   onOpenInBrowser?: () => void;
   /** DSH integration: change the tracker server URL from the offline screen. */
   onChangeApiBase?: (base: string) => void;
+  /** DSH integration: open a new harness session for a task in its workspace. */
+  onHandToAgent?: HandoffHandler;
 }
 
 const AUTO_OPEN_KEY = 'tt-auto-open-last-workspace';
@@ -51,6 +58,7 @@ export function TrackerApp({
   onToggleTheme,
   onOpenInBrowser,
   onChangeApiBase,
+  onHandToAgent,
 }: TrackerAppProps): ReactNode {
   const rootClient = useMemo(() => new TrackerClient(apiBase), [apiBase]);
   const [list, setList] = useState<WorkspaceListResponse | null>(null);
@@ -212,6 +220,7 @@ export function TrackerApp({
         theme={theme}
         onToggleTheme={onToggleTheme}
         onOpenInBrowser={onOpenInBrowser}
+        onHandToAgent={onHandToAgent}
         onSwitchWorkspace={handleSwitchWorkspace}
       />
     );

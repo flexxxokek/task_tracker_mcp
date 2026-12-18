@@ -6,6 +6,7 @@ import {
   agentAttachSchema,
   agentBlockTaskSchema,
   agentCheckCriterionSchema,
+  agentClaimTaskSchema,
   agentCreateTaskSchema,
   agentSubmitForReviewSchema,
   answerTaskHumanSchema,
@@ -43,7 +44,7 @@ import {
 import { formatZodError } from './frontmatter.js';
 import { TrackerError, taskNotFound, validationError } from '../errors.js';
 import type { Logger } from '../logger.js';
-import type { TaskData, TaskStore } from '../storage/store.js';
+import type { StoredTask, TaskData, TaskStore } from '../storage/store.js';
 import type {
   SnapshotValidation,
   ToolsOverview,
@@ -84,7 +85,7 @@ export interface AgentListResult {
 
 export interface ClaimResult {
   claimed: boolean;
-  reason?: 'already_in_progress' | 'no_tasks';
+  reason?: 'already_in_progress' | 'no_tasks' | 'not_todo';
   message: string;
   task?: TaskView;
   feedback?: JournalEntry[];
@@ -588,27 +589,71 @@ export class TrackerService {
             : 'Нет доступных задач в todo.',
         };
       }
-      const updated = await this.store.updateUnlocked(chosen.frontmatter.id, (task) => {
-        const next = cloneData(task);
-        next.frontmatter.status = 'in_progress';
-        next.journal.push(this.entry('agent', 'status', 'todo → in_progress'));
-        return next;
-      });
-      const view = this.buildTaskView(updated);
-      const feedback = view.journal.filter((j) => j.type === 'feedback' || j.type === 'answer');
-      const tools = this.buildToolsBlockFor({
-        tags: updated.frontmatter.tags,
-        tool_hints: updated.frontmatter.tool_hints,
-        tool_hint_note: updated.frontmatter.tool_hint_note,
-      });
-      return {
-        claimed: true,
-        message: `Задача #${view.id} «${view.title}» взята в работу.`,
-        task: view,
-        feedback,
-        answer: feedback,
-        tools,
-      };
+      return this.claimUnlocked(chosen);
+    });
+  }
+
+  /** Take one concrete visible task from todo; shared by claim_next_task and claim_task. */
+  private async claimUnlocked(task: StoredTask): Promise<ClaimResult> {
+    const updated = await this.store.updateUnlocked(task.frontmatter.id, (current) => {
+      const next = cloneData(current);
+      next.frontmatter.status = 'in_progress';
+      next.journal.push(this.entry('agent', 'status', 'todo → in_progress'));
+      return next;
+    });
+    const view = this.buildTaskView(updated);
+    const feedback = view.journal.filter((j) => j.type === 'feedback' || j.type === 'answer');
+    const tools = this.buildToolsBlockFor({
+      tags: updated.frontmatter.tags,
+      tool_hints: updated.frontmatter.tool_hints,
+      tool_hint_note: updated.frontmatter.tool_hint_note,
+    });
+    return {
+      claimed: true,
+      message: `Задача #${view.id} «${view.title}» взята в работу.`,
+      task: view,
+      feedback,
+      answer: feedback,
+      tools,
+    };
+  }
+
+  /**
+   * Take a specific task from todo by id. Used when the human hands a
+   * concrete card to the agent ("Начинай ... задача: #42").
+   */
+  async agentClaimTask(input: unknown): Promise<ClaimResult> {
+    await this.toolsRegistry.refresh();
+    const data = parseInput(agentClaimTaskSchema, input);
+    return this.withState(async () => {
+      const target = this.visibleUnlocked(data.id);
+      const visible = this.store.listUnlocked().filter((t) => t.frontmatter.ai_allowed);
+      const inProgress = visible.find((t) => t.frontmatter.status === 'in_progress');
+      if (inProgress) {
+        if (inProgress.frontmatter.id === target.frontmatter.id) {
+          return {
+            claimed: false,
+            reason: 'already_in_progress',
+            message: `Задача #${target.frontmatter.id} уже находится в работе.`,
+            task: this.buildTaskView(inProgress),
+          };
+        }
+        return {
+          claimed: false,
+          reason: 'already_in_progress',
+          message: `У агента уже есть задача в работе: #${inProgress.frontmatter.id} «${inProgress.frontmatter.title}». Сначала заверши её через submit_for_review или block_task.`,
+          task: this.buildTaskView(inProgress),
+        };
+      }
+      if (target.frontmatter.status !== 'todo') {
+        return {
+          claimed: false,
+          reason: 'not_todo',
+          message: `Задачу #${data.id} нельзя взять: она в статусе ${target.frontmatter.status}, а взять можно только задачу из todo.`,
+          task: this.buildTaskView(target),
+        };
+      }
+      return this.claimUnlocked(target);
     });
   }
 

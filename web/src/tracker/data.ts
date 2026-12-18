@@ -81,6 +81,16 @@ export interface DshWorkspaceSuggestion {
   workspaceId?: string;
 }
 
+/** Payload for handing a concrete task to a DeepSeek Harness session. */
+export interface HandoffRequest {
+  workspace: WorkspaceInfo;
+  task: TaskView;
+  prompt: string;
+  agentPreset?: string;
+}
+
+export type HandoffHandler = (request: HandoffRequest) => Promise<void>;
+
 export class ApiError extends Error {
   readonly status: number;
   readonly code: string;

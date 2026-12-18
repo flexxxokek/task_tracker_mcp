@@ -4,7 +4,8 @@ This folder is a local DeepSeek Harness bundle that:
 
 1. connects the tracker's MCP endpoint (`http://127.0.0.1:4317/mcp`) as server `tasktracker` (tools `mcp__tasktracker__*`, on-demand loading);
 2. adds a native **Task tracker** page to the left sidebar (slot `main` + `sidebar.panellist`), built from the same React UI as the standalone web app, with a workspace chooser (recent workspaces, add by folder or from the DeepSeek Harness workspace list) and the previous workspace opened by default;
-3. offers an "open in browser tab" button that opens `http://127.0.0.1:4317` in DSH's right-sidebar Browser (Electron webview on Desktop).
+3. offers an "open in browser tab" button that opens `http://127.0.0.1:4317` in DSH's right-sidebar Browser (Electron webview on Desktop);
+4. adds an "Отдать агенту" button in the card window that creates a new conversation in the matching DSH workspace with a handoff prompt for `claim_task` in the composer (prompt template, preview and optional agent-preset id are configurable in the dialog).
 
 ## Install
 

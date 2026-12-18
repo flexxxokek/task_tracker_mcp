@@ -292,6 +292,10 @@ export const agentCreateTaskSchema = z.object({
   force: z.boolean().default(false),
 });
 
+export const agentClaimTaskSchema = z.object({
+  id: z.number().int().positive(),
+});
+
 export const agentAddNoteSchema = z.object({
   id: z.number().int().positive(),
   text: z.string().trim().min(1, 'текст заметки обязателен'),

@@ -46,6 +46,57 @@ export interface TaskModalProps {
   onReturn: (id: number, comment: string) => Promise<boolean>;
   onAnswer: (id: number, answer: string) => Promise<boolean>;
   onUpload: (id: number, file: File) => Promise<boolean>;
+  /** DSH integration: show the "hand to agent" action and open a harness session. */
+  handoff?: TaskModalHandoff;
+}
+
+export interface TaskModalHandoff {
+  workspaceId: string;
+  workspaceName: string;
+  workspacePath: string;
+  /** Reason why the action is unavailable (null = the task can be handed over). */
+  blockedReason: string | null;
+  onHand: (input: { prompt: string; agentPreset?: string }) => Promise<void>;
+}
+
+export const DEFAULT_HANDOFF_PROMPT = `Начинай (workspace: {{workspace}}, задача: #{{taskId}}).
+Задача #{{taskId}} «{{title}}». Возьми именно её через claim_task(id={{taskId}}, workspace="{{workspace}}") и выполни по инструкциям трекера из AGENTS.md. Не переводи задачу в done — по завершении приложи результат и вызови submit_for_review.`;
+
+const HANDOFF_PROMPT_KEY = 'tt-handoff-prompt-template';
+const HANDOFF_PRESET_KEY = 'tt-handoff-agent-preset';
+const BUILTIN_PRESETS = ['standard', 'chat', 'ptc', 'minimal', 'cordis'];
+
+function readStoredSetting(key: string): string | null {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function writeStoredSetting(key: string, value: string): void {
+  try {
+    localStorage.setItem(key, value);
+  } catch {
+    // storage can be unavailable in sandboxed frames
+  }
+}
+
+/** Replace the supported {{placeholders}} in a handoff prompt template. */
+export function renderHandoffPrompt(
+  template: string,
+  vars: { workspaceId: string; workspaceName: string; taskId: number; title: string },
+): string {
+  const values: Record<string, string> = {
+    workspace: vars.workspaceId,
+    workspaceName: vars.workspaceName,
+    taskId: String(vars.taskId),
+    title: vars.title,
+  };
+  return template.replace(
+    /\{\{\s*(workspace|workspaceName|taskId|title)\s*\}\}/g,
+    (match, name: string) => values[name] ?? match,
+  );
 }
 
 function hintMode(hints: Record<string, ToolHintEntry>, name: string): ToolMode | '' {
@@ -87,7 +138,7 @@ function withHintRequired(
 }
 
 export function TaskModal(props: TaskModalProps): ReactNode {
-  const { task, tools, attachmentUrl, onClose } = props;
+  const { task, tools, attachmentUrl, onClose, handoff } = props;
 
   // ── drafts (reset only when another task is opened) ──────────────────────
   const [title, setTitle] = useState(task.title);
@@ -110,6 +161,16 @@ export function TaskModal(props: TaskModalProps): ReactNode {
   const [answerText, setAnswerText] = useState('');
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [lightbox, setLightbox] = useState<{ url: string; caption?: string } | null>(null);
+  // handoff dialog ("Отдать агенту")
+  const [handoffOpen, setHandoffOpen] = useState(false);
+  const [handoffTemplate, setHandoffTemplate] = useState<string>(
+    () => readStoredSetting(HANDOFF_PROMPT_KEY) ?? DEFAULT_HANDOFF_PROMPT,
+  );
+  const [handoffPreset, setHandoffPreset] = useState<string>(
+    () => readStoredSetting(HANDOFF_PRESET_KEY) ?? '',
+  );
+  const [handoffBusy, setHandoffBusy] = useState(false);
+  const [handoffError, setHandoffError] = useState<string | null>(null);
 
   const taskId = task.id;
   useEffect(() => {
@@ -153,6 +214,11 @@ export function TaskModal(props: TaskModalProps): ReactNode {
   useEffect(() => {
     const onKey = (event: KeyboardEvent): void => {
       if (event.key !== 'Escape' || lightbox) return;
+      if (handoffOpen) {
+        event.stopPropagation();
+        if (!handoffBusy) setHandoffOpen(false);
+        return;
+      }
       event.stopPropagation();
       if (!dirty || window.confirm('Есть несохранённые изменения. Закрыть без сохранения?')) {
         onClose();
@@ -160,7 +226,41 @@ export function TaskModal(props: TaskModalProps): ReactNode {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [dirty, lightbox, onClose]);
+  }, [dirty, lightbox, onClose, handoffOpen, handoffBusy]);
+
+  const handoffRendered = useMemo(() => {
+    if (!handoff) return '';
+    return renderHandoffPrompt(handoffTemplate, {
+      workspaceId: handoff.workspaceId,
+      workspaceName: handoff.workspaceName,
+      taskId: task.id,
+      title: task.title,
+    });
+  }, [handoff, handoffTemplate, task.id, task.title]);
+
+  const submitHandoff = async (): Promise<void> => {
+    if (!handoff) return;
+    const prompt = handoffRendered.trim();
+    if (prompt === '') {
+      setHandoffError('Промпт не может быть пустым.');
+      return;
+    }
+    setHandoffBusy(true);
+    setHandoffError(null);
+    try {
+      writeStoredSetting(HANDOFF_PROMPT_KEY, handoffTemplate);
+      writeStoredSetting(HANDOFF_PRESET_KEY, handoffPreset.trim());
+      await handoff.onHand({
+        prompt,
+        ...(handoffPreset.trim() !== '' ? { agentPreset: handoffPreset.trim() } : {}),
+      });
+      setHandoffOpen(false);
+    } catch (error) {
+      setHandoffError(error instanceof Error ? error.message : String(error));
+    } finally {
+      setHandoffBusy(false);
+    }
+  };
 
   const snapshotNames = useMemo(
     () => tools?.snapshot?.items.map((item) => item.name) ?? [],
@@ -336,6 +436,38 @@ export function TaskModal(props: TaskModalProps): ReactNode {
               <span>{warning}</span>
             </div>
           ))}
+
+          {handoff && (
+            <div
+              className={`tt-action-panel${handoff.blockedReason ? ' tt-action-panel-muted' : ''}`}
+            >
+              <div className="tt-section-title">
+                <Icon name="robot" size={15} />
+                Передать задачу агенту
+              </div>
+              <div className="tt-action-row">
+                <button
+                  type="button"
+                  className="tt-btn tt-btn-primary tt-handoff-button"
+                  disabled={handoff.blockedReason !== null}
+                  title={
+                    handoff.blockedReason ?? 'Открыть новую сессию DeepSeek Harness с этой задачей'
+                  }
+                  onClick={() => {
+                    setHandoffError(null);
+                    setHandoffOpen(true);
+                  }}
+                >
+                  <Icon name="robot" size={15} />
+                  Отдать агенту
+                </button>
+                <span className="tt-small tt-muted tt-handoff-hint">
+                  {handoff.blockedReason ??
+                    `Откроет новую сессию DeepSeek Harness в workspace «${handoff.workspaceName}» и подставит задачу в поле ввода.`}
+                </span>
+              </div>
+            </div>
+          )}
 
           {/* status + priority + AI + tags */}
           <div className="tt-field-row">
@@ -904,6 +1036,118 @@ export function TaskModal(props: TaskModalProps): ReactNode {
           </button>
         </div>
       </div>
+      {handoff && handoffOpen && (
+        <div
+          className="tt-overlay tt-handoff-overlay"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget && !handoffBusy) setHandoffOpen(false);
+          }}
+        >
+          <div
+            className="tt-modal tt-handoff-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Отдать задачу агенту"
+          >
+            <div className="tt-modal-head">
+              <div className="tt-modal-title-wrap">
+                <div className="tt-modal-title">
+                  Отдать агенту: #{task.id} «{task.title}»
+                </div>
+                <div className="tt-modal-subtitle">
+                  Workspace «{handoff.workspaceName}» · {handoff.workspacePath}
+                </div>
+              </div>
+              <button
+                type="button"
+                className="tt-icon-btn"
+                onClick={() => setHandoffOpen(false)}
+                aria-label="Закрыть окно отдачи"
+                disabled={handoffBusy}
+              >
+                <Icon name="close" size={18} />
+              </button>
+            </div>
+            <div className="tt-modal-body">
+              {handoffError && <div className="tt-banner tt-banner-error">{handoffError}</div>}
+              <div className="tt-banner tt-banner-info">
+                <Icon name="robot" size={15} />
+                <span>
+                  Откроется новая сессия DeepSeek Harness в workspace «{handoff.workspaceName}».
+                  Промпт появится в поле ввода — его можно отредактировать и отправить.
+                </span>
+              </div>
+              <div className="tt-field">
+                <label htmlFor="tt-handoff-template">
+                  Шаблон промпта (плейсхолдеры: {'{{workspace}}'}, {'{{workspaceName}}'},{' '}
+                  {'{{taskId}}'}, {'{{title}}'})
+                </label>
+                <textarea
+                  id="tt-handoff-template"
+                  className="tt-textarea tt-handoff-template"
+                  value={handoffTemplate}
+                  onChange={(event) => setHandoffTemplate(event.target.value)}
+                />
+              </div>
+              <div className="tt-field">
+                <span className="tt-field-label">Предпросмотр промпта</span>
+                <div className="tt-handoff-preview" data-testid="handoff-preview">
+                  {handoffRendered}
+                </div>
+              </div>
+              <div className="tt-field">
+                <label htmlFor="tt-handoff-preset">Пресет агента (необязательно)</label>
+                <input
+                  id="tt-handoff-preset"
+                  className="tt-input"
+                  list="tt-handoff-preset-list"
+                  placeholder="по умолчанию"
+                  value={handoffPreset}
+                  onChange={(event) => setHandoffPreset(event.target.value)}
+                />
+                <datalist id="tt-handoff-preset-list">
+                  {BUILTIN_PRESETS.map((preset) => (
+                    <option key={preset} value={preset} />
+                  ))}
+                </datalist>
+                <span className="tt-field-hint">
+                  ID пресета из DeepSeek Harness; пусто — пресет по умолчанию. Встроенные: standard,
+                  chat, ptc, minimal, cordis, но можно указать свой.
+                </span>
+              </div>
+              <div className="tt-action-row">
+                <button
+                  type="button"
+                  className="tt-btn tt-btn-ghost tt-btn-sm"
+                  onClick={() => setHandoffTemplate(DEFAULT_HANDOFF_PROMPT)}
+                  disabled={handoffBusy}
+                >
+                  Сбросить шаблон
+                </button>
+              </div>
+            </div>
+            <div className="tt-modal-foot">
+              <button
+                type="button"
+                className="tt-btn"
+                onClick={() => setHandoffOpen(false)}
+                disabled={handoffBusy}
+              >
+                Отмена
+              </button>
+              <button
+                type="button"
+                className="tt-btn tt-btn-primary"
+                onClick={() => void submitHandoff()}
+                disabled={handoffBusy || handoffRendered.trim() === ''}
+              >
+                <Icon name="robot" size={15} />
+                {handoffBusy ? 'Создание сессии…' : 'Открыть сессию'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
       {lightbox && (
         <Lightbox url={lightbox.url} caption={lightbox.caption} onClose={() => setLightbox(null)} />
       )}

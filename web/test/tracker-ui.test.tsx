@@ -216,4 +216,86 @@ describe('TrackerApp UI (happy-dom)', () => {
     render(<TrackerApp apiBase="http://127.0.0.1:1" />);
     expect(await screen.findByText('Нет связи с сервером трекера')).toBeTruthy();
   });
+
+  it('hands a todo task to the agent from the card window with an editable prompt and preset', async () => {
+    await seed();
+    const calls: Array<Record<string, any>> = [];
+    const onHandToAgent = vi.fn(async (request: Record<string, any>) => {
+      calls.push(request);
+    });
+    render(<TrackerApp apiBase={server.url} onHandToAgent={onHandToAgent} />);
+    await waitFor(() => expect(cardTitles()).toContain('Патрулирование врагов'));
+    fireEvent.click(cardTitleEls().find((el) => el.textContent === 'Патрулирование врагов')!);
+    await screen.findByRole('dialog', { name: 'Задача #1' });
+    const handoffButton = screen.getByRole('button', {
+      name: /Отдать агенту/,
+    }) as HTMLButtonElement;
+    expect(handoffButton.disabled).toBe(false);
+    fireEvent.click(handoffButton);
+    await screen.findByRole('dialog', { name: 'Отдать задачу агенту' });
+    const preview = screen.getByTestId('handoff-preview');
+    expect(preview.textContent).toContain('claim_task(id=1');
+    expect(preview.textContent).toContain('workspace: default');
+    expect(preview.textContent).toContain('Патрулирование врагов');
+
+    const template = screen.getByLabelText(/Шаблон промпта/) as HTMLTextAreaElement;
+    fireEvent.change(template, {
+      target: { value: 'Шаблон {{workspace}}: {{title}} (#{{taskId}})' },
+    });
+    expect(screen.getByTestId('handoff-preview').textContent).toBe(
+      'Шаблон default: Патрулирование врагов (#1)',
+    );
+    fireEvent.change(screen.getByLabelText('Пресет агента (необязательно)'), {
+      target: { value: 'standard' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /Открыть сессию/ }));
+    await waitFor(() => expect(onHandToAgent).toHaveBeenCalledTimes(1));
+    expect(calls[0]).toMatchObject({
+      prompt: 'Шаблон default: Патрулирование врагов (#1)',
+      agentPreset: 'standard',
+    });
+    expect(calls[0].workspace.id).toBe('default');
+    expect(calls[0].task.id).toBe(1);
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog', { name: 'Отдать задачу агенту' })).toBeNull(),
+    );
+  });
+
+  it('disables handing tasks hidden from AI or when another task is already in progress', async () => {
+    const svc = ctx.tracker.service;
+    await svc.createTaskHuman({ title: 'Скрытая', ai_allowed: false, status: 'todo' });
+    await svc.createTaskHuman({ title: 'Целевая', status: 'todo' });
+    const running = await svc.createTaskHuman({ title: 'В работе', status: 'todo' });
+    await svc.moveTaskHuman(running.id, { status: 'in_progress' });
+    const onHandToAgent = vi.fn(async () => {});
+    render(<TrackerApp apiBase={server.url} onHandToAgent={onHandToAgent} />);
+    await waitFor(() => expect(cardTitles()).toContain('Целевая'));
+
+    fireEvent.click(cardTitleEls().find((el) => el.textContent === 'Целевая')!);
+    await screen.findByRole('dialog');
+    const blocked = screen.getByRole('button', { name: /Отдать агенту/ }) as HTMLButtonElement;
+    expect(blocked.disabled).toBe(true);
+    expect(screen.getByText(/В workspace уже есть задача в работе/)).toBeTruthy();
+    const close = screen.getAllByRole('button', { name: 'Закрыть' });
+    fireEvent.click(close[close.length - 1]);
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+
+    fireEvent.click(cardTitleEls().find((el) => el.textContent === 'Скрытая')!);
+    await screen.findByRole('dialog');
+    const hiddenButton = screen.getByRole('button', {
+      name: /Отдать агенту/,
+    }) as HTMLButtonElement;
+    expect(hiddenButton.disabled).toBe(true);
+    expect(screen.getByText(/закрыта от ИИ/)).toBeTruthy();
+    expect(onHandToAgent).not.toHaveBeenCalled();
+  });
+
+  it('shows no handoff action in the standalone web UI (no DSH integration)', async () => {
+    await seed();
+    render(<TrackerApp apiBase={server.url} />);
+    await waitFor(() => expect(cardTitles()).toContain('Патрулирование врагов'));
+    fireEvent.click(cardTitleEls().find((el) => el.textContent === 'Патрулирование врагов')!);
+    await screen.findByRole('dialog');
+    expect(screen.queryByRole('button', { name: /Отдать агенту/ })).toBeNull();
+  });
 });

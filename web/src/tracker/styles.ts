@@ -288,6 +288,13 @@ export const TRACKER_CSS = `
 .tt-upload input[type="file"] { max-width: 220px; font-size: 12px; }
 .tt-action-panel { border: 1px solid color-mix(in srgb, var(--tt-accent) 35%, var(--tt-border)); background: color-mix(in srgb, var(--tt-accent) 6%, var(--tt-surface)); border-radius: 10px; padding: 10px; display: flex; flex-direction: column; gap: 8px; }
 .tt-action-panel-warn { border-color: color-mix(in srgb, var(--tt-danger) 35%, var(--tt-border)); background: color-mix(in srgb, var(--tt-danger) 6%, var(--tt-surface)); }
+.tt-action-panel-muted { border-color: var(--tt-border); background: var(--tt-surface-2); }
+.tt-handoff-overlay { z-index: 1050; background: rgba(10, 15, 25, 0.35); }
+.tt-handoff-modal { width: min(660px, 96vw); max-height: 92vh; }
+.tt-handoff-modal .tt-modal-body { gap: 10px; }
+.tt-handoff-template { min-height: 120px; font-family: var(--tt-mono); font-size: 12.5px; }
+.tt-handoff-preview { white-space: pre-wrap; overflow-wrap: anywhere; background: var(--tt-surface-2); border: 1px solid var(--tt-border); border-radius: 8px; padding: 9px 11px; font-size: 13px; max-height: 150px; overflow-y: auto; }
+.tt-handoff-hint { flex: 1 1 260px; }
 .tt-action-row { display: flex; gap: 7px; flex-wrap: wrap; align-items: center; }
 .tt-action-row .tt-textarea { flex: 1 1 240px; min-height: 54px; }
 

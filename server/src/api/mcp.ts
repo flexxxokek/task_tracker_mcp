@@ -21,7 +21,7 @@ const WORKSPACE_PARAM = z
     'id workspace (см. list_workspaces). Если не указан — используется активный workspace, выбранный человеком в интерфейсе трекера',
   );
 
-const SERVER_INSTRUCTIONS = `Трекер задач проекта. Трекер может содержать несколько workspace (проектов): list_workspaces возвращает их список, пути проектов, активный workspace и историю недавних. Активный workspace выбирает человек в интерфейсе трекера; если параметр workspace не передан, инструменты работают с активным workspace. Если пользователь работает над конкретным проектом, передавай workspace=<id> в вызовы инструментов. Когда пользователь пишет «начинай» (возможно с указанием workspace и тега), вызывай claim_next_task с этими параметрами и работай только над полученной задачей. Ход работы фиксируй через add_note (указывая tools_used). Следуй блоку «Инструменты» из ответа claim_next_task: если рекомендованного инструмента нет в сессии, вызови block_task, а не импровизируй. Перед завершением отметь критерии через check_criterion, прикрепи результат через attach и вызови submit_for_review с отчётом. Побочные находки заноси через create_task (только в Inbox), не выполняй их сам. Никогда не переводи задачу в done, не удаляй задачи и не меняй ai_allowed. Не читай и не редактируй папку tasks/ напрямую — только через инструменты трекера.`;
+const SERVER_INSTRUCTIONS = `Трекер задач проекта. Трекер может содержать несколько workspace (проектов): list_workspaces возвращает их список, пути проектов, активный workspace и историю недавних. Активный workspace выбирает человек в интерфейсе трекера; если параметр workspace не передан, инструменты работают с активным workspace. Если пользователь работает над конкретным проектом, передавай workspace=<id> в вызовы инструментов. Когда пользователь пишет «начинай» (возможно с указанием workspace и тега), вызывай claim_next_task с этими параметрами и работай только над полученной задачей. Если в команде указана конкретная задача (например «Начинай (workspace: game, задача: #42)»), вызывай claim_task с id=42. Ход работы фиксируй через add_note (указывая tools_used). Следуй блоку «Инструменты» из ответа claim_next_task или claim_task: если рекомендованного инструмента нет в сессии, вызови block_task, а не импровизируй. Перед завершением отметь критерии через check_criterion, прикрепи результат через attach и вызови submit_for_review с отчётом. Побочные находки заноси через create_task (только в Inbox), не выполняй их сам. Никогда не переводи задачу в done, не удаляй задачи и не меняй ai_allowed. Не читай и не редактируй папку tasks/ напрямую — только через инструменты трекера.`;
 
 /**
  * Create an MCP server instance with all tracker tools bound to the
@@ -122,6 +122,23 @@ export function createMcpServer(manager: WorkspaceManager, logger: Logger): McpS
     async (args) =>
       runTool('claim_next_task', args.workspace, undefined, (rt) =>
         rt.service.agentClaimNext({ tag: args.tag }),
+      ),
+  );
+
+  server.registerTool(
+    'claim_task',
+    {
+      title: 'Взять конкретную задачу',
+      description:
+        'Берёт конкретную доступную ИИ задачу из todo по id (например, когда человек написал «Начинай (workspace: …, задача: #42)» или нажал «Отдать агенту» в карточке), переводит её в in_progress и возвращает тот же полный контекст, что и claim_next_task: описание, критерии, журнал, godot_refs, вложения, отдельные блоки feedback/answer и блок «Инструменты». Соблюдает правило «не более одной задачи в in_progress»; если задача не в todo, скрыта или уже есть другая задача в работе — возвращает понятное сообщение. workspace — id workspace; по умолчанию активный.',
+      inputSchema: {
+        workspace: WORKSPACE_PARAM,
+        id: z.number().int().positive().describe('id конкретной задачи из todo'),
+      },
+    },
+    async (args) =>
+      runTool('claim_task', args.workspace, args.id, (rt) =>
+        rt.service.agentClaimTask({ id: args.id }),
       ),
   );
 

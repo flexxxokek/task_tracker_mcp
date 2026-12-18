@@ -4,6 +4,7 @@ import { Board } from './Board';
 import {
   ApiError,
   TrackerClient,
+  type HandoffHandler,
   type SchedulerStatus,
   type ToolsOverview,
   type WorkspaceInfo,
@@ -27,6 +28,8 @@ export interface WorkspaceBoardProps {
   onToggleTheme?: () => void;
   /** DSH integration: open the standalone UI in the harness browser tab. */
   onOpenInBrowser?: () => void;
+  /** DSH integration: open a new harness session for a task in this workspace. */
+  onHandToAgent?: HandoffHandler;
   /** Return to the workspace chooser page. */
   onSwitchWorkspace: () => void;
 }
@@ -44,6 +47,7 @@ export function WorkspaceBoard({
   theme,
   onToggleTheme,
   onOpenInBrowser,
+  onHandToAgent,
   onSwitchWorkspace,
 }: WorkspaceBoardProps): ReactNode {
   const client = useMemo(() => new TrackerClient(apiBase, workspace.id), [apiBase, workspace.id]);
@@ -411,6 +415,23 @@ export function WorkspaceBoard({
     [tasks, selectedId],
   );
 
+  /** Why the "hand to agent" action is unavailable for a task in this workspace (null = available). */
+  const handoffBlockedReason = (task: TaskView): string | null => {
+    if (!task.ai_allowed) return 'Задача закрыта от ИИ (ai_allowed = false) — агент её не видит.';
+    if (task.status !== 'todo') {
+      if (task.status === 'inbox') return 'Сначала перенесите задачу в Todo.';
+      if (task.status === 'in_progress') return 'Задача уже в работе.';
+      if (task.status === 'review') return 'Задача уже на проверке.';
+      if (task.status === 'blocked') return 'Задача ждёт ответа человека.';
+      return 'Задача выполнена.';
+    }
+    const other = tasks.find((t) => t.id !== task.id && t.status === 'in_progress' && t.ai_allowed);
+    if (other) {
+      return `В workspace уже есть задача в работе: #${other.id} «${other.title}». Завершите или заблокируйте её.`;
+    }
+    return null;
+  };
+
   const commandParts = [`workspace: ${workspace.id}`];
   if (tagFilter) commandParts.push(`тег: ${tagFilter}`);
   const command = `Начинай (${commandParts.join(', ')})`;
@@ -740,6 +761,23 @@ export function WorkspaceBoard({
           onReturn={handleReturn}
           onAnswer={handleAnswer}
           onUpload={handleUpload}
+          handoff={
+            onHandToAgent
+              ? {
+                  workspaceId: workspace.id,
+                  workspaceName: workspace.name,
+                  workspacePath: workspace.projectDir,
+                  blockedReason: handoffBlockedReason(selectedTask),
+                  onHand: (input) =>
+                    onHandToAgent({
+                      workspace,
+                      task: selectedTask,
+                      prompt: input.prompt,
+                      ...(input.agentPreset ? { agentPreset: input.agentPreset } : {}),
+                    }),
+                }
+              : undefined
+          }
         />
       )}
       <ToastHost toasts={toasts} onDismiss={dismissToast} />

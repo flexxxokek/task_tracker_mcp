@@ -114,6 +114,72 @@ describe('tracker core rules', () => {
     expect(seventh.task?.id).toBe(low.id);
   });
 
+  it('claim_task takes a specific todo task by id and respects the one-in-progress rule', async () => {
+    const low = await svc().createTaskHuman({ title: 'Низкий приоритет', priority: 'low' });
+    const critical = await svc().createTaskHuman({ title: 'Критичная', priority: 'critical' });
+    const inbox = await svc().createTaskHuman({ title: 'В inbox', status: 'inbox' });
+
+    const claimed = await svc().agentClaimTask({ id: low.id });
+    expect(claimed.claimed).toBe(true);
+    expect(claimed.task?.id).toBe(low.id);
+    expect(claimed.task?.status).toBe('in_progress');
+    expect(claimed.tools?.text).toContain('## Инструменты');
+    expect(claimed.feedback).toEqual([]);
+
+    const again = await svc().agentClaimTask({ id: low.id });
+    expect(again.claimed).toBe(false);
+    expect(again.reason).toBe('already_in_progress');
+    expect(again.message).toContain('уже находится в работе');
+
+    const other = await svc().agentClaimTask({ id: critical.id });
+    expect(other.claimed).toBe(false);
+    expect(other.reason).toBe('already_in_progress');
+    expect(other.message).toContain(String(low.id));
+
+    await svc().agentSubmitForReview({ id: low.id, summary: 'ok' });
+    const inboxClaim = await svc().agentClaimTask({ id: inbox.id });
+    expect(inboxClaim.claimed).toBe(false);
+    expect(inboxClaim.reason).toBe('not_todo');
+    expect(inboxClaim.message).toContain('todo');
+
+    const reviewClaim = await svc().agentClaimTask({ id: low.id });
+    expect(reviewClaim.claimed).toBe(false);
+    expect(reviewClaim.reason).toBe('not_todo');
+
+    const criticalClaim = await svc().agentClaimTask({ id: critical.id });
+    expect(criticalClaim.claimed).toBe(true);
+    expect(criticalClaim.task?.id).toBe(critical.id);
+  });
+
+  it('claim_task hides ai_allowed=false tasks with the same not-found error and returns feedback blocks', async () => {
+    const hidden = await svc().createTaskHuman({ title: 'Скрытая', ai_allowed: false });
+    const visible = await svc().createTaskHuman({ title: 'Видимая', criteria: ['a'] });
+    const hiddenErr = await svc()
+      .agentClaimTask({ id: hidden.id })
+      .catch((e: unknown) => e);
+    const missingErr = await svc()
+      .agentClaimTask({ id: 99999 })
+      .catch((e: unknown) => e);
+    expect(hiddenErr).toBeInstanceOf(TrackerError);
+    const normalize = (message: string): string => message.replace(/\d+/g, '<id>');
+    expect(normalize((hiddenErr as TrackerError).message)).toBe(
+      normalize((missingErr as TrackerError).message),
+    );
+    // failed attempts did not claim the visible task
+    expect((await svc().agentGetTask({ id: visible.id })).status).toBe('todo');
+
+    const first = await svc().agentClaimTask({ id: visible.id });
+    expect(first.claimed).toBe(true);
+    await svc().agentCheckCriterion({ id: visible.id, index: 1 });
+    await svc().agentSubmitForReview({ id: visible.id, summary: 'Готово' });
+    await svc().returnTaskHuman(visible.id, { comment: 'Поправь край' });
+    const second = await svc().agentClaimTask({ id: visible.id });
+    expect(second.claimed).toBe(true);
+    expect(second.feedback?.some((e) => e.type === 'feedback' && e.text === 'Поправь край')).toBe(
+      true,
+    );
+  });
+
   it('filters claim_next_task by tag', async () => {
     const a = await svc().createTaskHuman({
       title: 'UI задача',

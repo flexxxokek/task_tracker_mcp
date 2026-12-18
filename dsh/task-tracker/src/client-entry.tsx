@@ -13,6 +13,7 @@
  */
 import * as React from 'react';
 import { TrackerApp } from '../../../web/src/tracker/TrackerApp';
+import type { HandoffRequest } from '../../../web/src/tracker/data';
 
 const NS = 'task-tracker';
 const BASE_URL_KEY = 'tt-dsh-base-url';
@@ -46,6 +47,7 @@ function normalizeBase(value: string): string {
 
 interface TrackerPageProps {
   openBrowserTab?: (url: string) => boolean;
+  handToAgent?: (request: HandoffRequest) => Promise<void>;
   t?: (key: string) => string;
 }
 
@@ -90,6 +92,7 @@ function TrackerPage(props: TrackerPageProps): React.ReactElement {
         embedded
         onOpenInBrowser={openInBrowser}
         onChangeApiBase={changeBase}
+        onHandToAgent={props.handToAgent}
       />
     </div>
   );
@@ -133,7 +136,7 @@ function findSidebarRight(ctx: Record<string, any>): any {
   }
 }
 
-export const inject = ['slots', 'locale', 'sidebarRight'];
+export const inject = ['slots', 'locale', 'sidebarRight', 'uiWorkspace', 'workspaces'];
 
 export function apply(ctx: Record<string, any>): void {
   ctx.effect(
@@ -170,13 +173,75 @@ export function apply(ctx: Record<string, any>): void {
     return false;
   };
 
+  const normalizeFsPath = (value: string): string => value.replace(/\\/g, '/').replace(/\/+$/, '');
+
+  const findDshWorkspace = (projectDir: string): any => {
+    try {
+      const snapshot = ctx.workspaces?.list?.getSnapshot?.();
+      const items: any[] = Array.isArray(snapshot?.items) ? snapshot.items : [];
+      const target = normalizeFsPath(projectDir);
+      return items.find(
+        (item) => typeof item?.path === 'string' && normalizeFsPath(item.path) === target,
+      );
+    } catch {
+      return undefined;
+    }
+  };
+
+  /**
+   * Hand a concrete task to DeepSeek Harness: find (or register) the harness
+   * workspace matching the tracker workspace folder, open a new session there
+   * and prefill its composer with the handoff prompt. The user still sends it.
+   */
+  const handToAgent = async (request: HandoffRequest): Promise<void> => {
+    const uiWorkspace = ctx.uiWorkspace;
+    const workspaces = ctx.workspaces;
+    if (!uiWorkspace || typeof uiWorkspace.startSession !== 'function') {
+      throw new Error(
+        'DeepSeek Harness: сервис uiWorkspace недоступен — не удалось открыть новую сессию.',
+      );
+    }
+    let dshWorkspace = findDshWorkspace(request.workspace.projectDir);
+    if (!dshWorkspace) {
+      if (!workspaces || typeof workspaces.create !== 'function') {
+        throw new Error(
+          `DeepSeek Harness: не удалось найти workspace для папки ${request.workspace.projectDir}.`,
+        );
+      }
+      try {
+        dshWorkspace = await workspaces.create({ path: request.workspace.projectDir });
+      } catch (error) {
+        throw new Error(
+          `Не удалось создать workspace DeepSeek Harness для папки ${request.workspace.projectDir}: ${
+            error instanceof Error ? error.message : String(error)
+          }`,
+        );
+      }
+    }
+    const options: Record<string, unknown> = {
+      prompt: request.prompt,
+      whenDraftExists: 'replace',
+    };
+    const preset = request.agentPreset?.trim();
+    if (preset) options.agentPreset = preset;
+    try {
+      uiWorkspace.startSession(dshWorkspace.workspaceId, options);
+    } catch (error) {
+      throw new Error(
+        `Не удалось открыть новую сессию DeepSeek Harness: ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      );
+    }
+  };
+
   ctx.slots.inject('main', () =>
     ctx.slots.register(
       {
         name: 'main',
         key: 'task-tracker',
         locale: NS,
-        inject: () => ({ openBrowserTab }),
+        inject: () => ({ openBrowserTab, handToAgent }),
       },
       TrackerPage,
     ),
