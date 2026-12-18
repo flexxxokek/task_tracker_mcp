@@ -58,7 +58,7 @@ npm start
 - `TASKS_DIR` по умолчанию `<PROJECT_DIR>/tasks`; может лежать вне рабочей зоны агента (тогда доступ к задачам только через MCP).
 - `ITEMS_PRIVATE_MODE=true` включает отдельную папку `items/…` → `items-private/`: при снятии флага `ai_allowed` файл автоматически переносится туда (и возвращается обратно при включении флага).
 - `AGENT_TOKEN` — если задан, `/mcp` требует `Authorization: Bearer <токен>`; HTTP API и веб-интерфейс токеном не защищаются (это локальный human-доступ).
-- `ALLOWED_ORIGINS` — дополнительные origin через запятую для CORS (loopback-origin'ы `http://127.0.0.1:*`, `http://localhost:*` разрешены всегда — это нужно для страницы DeepSeek Harness).
+- `ALLOWED_ORIGINS` — дополнительные origin через запятую для CORS. Всегда разрешены loopback-origin'ы (`http://127.0.0.1:*`, `http://localhost:*`, `[::1]`) и origin Desktop-версии DeepSeek Harness `dsh-app://app` (Electron-окно DSH грузится с кастомной схемы `dsh-app`, а не с http-адреса).
 
 ## Скрипты
 
@@ -112,7 +112,7 @@ tracker.config.json
 
 - **MCP-подключение** `tasktracker` → `http://127.0.0.1:4317/mcp` (streamable HTTP, `toolLoading: on-demand`, автопереподключение). В сессии агента появляются инструменты `mcp__tasktracker__*` (при on-demand — через `mcp__tasktracker__load_tools`).
 - **Встроенная страница «Трекер задач»** в левой панели DSH: тот же React-канбан (колонки, drag-and-drop, карточка, журнал, вложения, страница «Инструменты», планировщик), отрисованный нативно в слоте `main` и наследующий тему хоста (`--dsw-alias-*`).
-- **Кнопка «Открыть во вкладке браузера»**: открывает standalone-версию в штатной вкладке Browser правой панели DSH (в Desktop это Electron `<webview>`, в Web — iframe). Трекер отдаёт страницу без запрета фреймов (CSP `frame-ancestors` разрешает только loopback) и с CORS для loopback-origin'ов.
+- **Кнопка «Открыть во вкладке браузера»**: открывает standalone-версию в штатной вкладке Browser правой панели DSH (в Desktop это Electron `<webview>`, в Web — iframe). Трекер отдаёт страницу без запрета фреймов (CSP `frame-ancestors` разрешает только loopback) и с CORS для loopback-origin'ов и `dsh-app://app`.
 
 Установка: **Plugins → Add plugin** → выбрать папку `dsh/task-tracker` этого репозитория и включить бандл. Подробности — в [dsh/task-tracker/README.md](dsh/task-tracker/README.md) и [docs/DETAIL.md](dsh/task-tracker/docs/DETAIL.md). Бандл объявляет `engines.dsh: ^0.3.0-rc.2` (проверено на DSH 0.3.0-rc.2).
 

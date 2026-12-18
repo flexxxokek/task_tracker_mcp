@@ -23,9 +23,15 @@ export interface HttpAppDeps {
 }
 
 const LOOPBACK_ORIGIN = /^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/;
+/**
+ * DeepSeek Harness Desktop serves its UI from the privileged `dsh-app://app`
+ * custom scheme (Electron), not from the loopback HTTP server used by Web.
+ */
+const DSH_DESKTOP_ORIGIN = 'dsh-app://app';
 
 function isAllowedOrigin(origin: string, extra: string[]): boolean {
   if (extra.includes(origin)) return true;
+  if (origin === DSH_DESKTOP_ORIGIN) return true;
   return LOOPBACK_ORIGIN.test(origin);
 }
 

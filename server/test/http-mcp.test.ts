@@ -167,6 +167,23 @@ describe('HTTP API', () => {
       Origin: 'http://localhost:5173',
     });
     expect(localhost.headers.get('access-control-allow-origin')).toBe('http://localhost:5173');
+    // DeepSeek Harness Desktop window origin (Electron custom scheme)
+    const desktop = await api('GET', '/api/tasks', undefined, { Origin: 'dsh-app://app' });
+    expect(desktop.headers.get('access-control-allow-origin')).toBe('dsh-app://app');
+    const desktopPreflight = await fetch(`${url()}/api/tasks`, {
+      method: 'OPTIONS',
+      headers: {
+        Origin: 'dsh-app://app',
+        'Access-Control-Request-Method': 'PATCH',
+        'Access-Control-Request-Headers': 'content-type',
+      },
+    });
+    expect(desktopPreflight.status).toBe(204);
+    expect(desktopPreflight.headers.get('access-control-allow-origin')).toBe('dsh-app://app');
+    const otherScheme = await api('GET', '/api/tasks', undefined, {
+      Origin: 'dsh-app://something-else',
+    });
+    expect(otherScheme.headers.get('access-control-allow-origin')).toBeNull();
     const preflight = await fetch(`${url()}/api/tasks`, {
       method: 'OPTIONS',
       headers: {

@@ -23,7 +23,7 @@ If the server is not running, the page shows a connection screen where the URL c
 
 ## Limitations
 
-- The board page fetches `http://127.0.0.1:4317` directly from the harness page; the tracker allows CORS only for loopback origins (`http://127.0.0.1:*`, `http://localhost:*`, `[::1]`) and for origins listed in `ALLOWED_ORIGINS`.
+- The board page fetches `http://127.0.0.1:4317` directly from the harness page; the tracker allows CORS for loopback origins (`http://127.0.0.1:*`, `http://localhost:*`, `[::1]`), for the Desktop window origin `dsh-app://app` (Electron custom scheme) and for origins listed in `ALLOWED_ORIGINS`.
 - The tracker server must be reachable from this machine; there is no remote access by design.
 - The MCP tools are hidden until the agent loads them with `mcp__tasktracker__load_tools` (on-demand tool loading). The agent instructions in `AGENTS.md` describe the workflow.
 - The daily "update tools snapshot" task is created by the tracker's scheduler, not by the harness; the harness does not start the agent automatically.
