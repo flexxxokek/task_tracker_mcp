@@ -87,8 +87,9 @@ export const TRACKER_CSS = `
   font-size: 13px;
 }
 .tt-root *, .tt-root *::before, .tt-root *::after { box-sizing: border-box; }
-.tt-root button, .tt-root input, .tt-root textarea, .tt-root select { font: inherit; color: inherit; }
-.tt-root a { color: var(--tt-accent); }
+/* Zero-specificity resets: component classes below must be able to override them. */
+:where(.tt-root) :where(button, input, textarea, select) { font: inherit; color: inherit; }
+:where(.tt-root) a { color: var(--tt-accent); }
 .tt-root ::-webkit-scrollbar { width: 10px; height: 10px; }
 .tt-root ::-webkit-scrollbar-thumb { background: var(--tt-border-strong); border-radius: 6px; border: 2px solid transparent; background-clip: content-box; }
 .tt-root ::-webkit-scrollbar-track { background: transparent; }

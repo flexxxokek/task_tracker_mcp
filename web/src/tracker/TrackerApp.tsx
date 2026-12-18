@@ -129,25 +129,38 @@ export function TrackerApp({
     }
   }, [client]);
 
-  const bootstrap = useCallback(async (): Promise<void> => {
-    setLoading(true);
-    try {
-      const [taskResult, toolsResult, schedulerResult] = await Promise.all([
-        client.listTasks(),
-        client.getTools(),
-        client.getScheduler(),
-      ]);
-      setTasks(taskResult.tasks);
-      setInvalid(taskResult.invalid);
-      setTools(toolsResult);
-      setScheduler(schedulerResult);
-      setConnectionError(null);
-    } catch (error) {
-      setConnectionError(errorMessage(error));
-    } finally {
-      setLoading(false);
-    }
-  }, [client]);
+  const bootstrap = useCallback(
+    async (silent = false): Promise<void> => {
+      if (!silent) setLoading(true);
+      try {
+        const [taskResult, toolsResult, schedulerResult] = await Promise.all([
+          client.listTasks(),
+          client.getTools(),
+          client.getScheduler(),
+        ]);
+        setTasks(taskResult.tasks);
+        setInvalid(taskResult.invalid);
+        setTools(toolsResult);
+        setScheduler(schedulerResult);
+        setConnectionError(null);
+      } catch (error) {
+        setConnectionError(errorMessage(error));
+      } finally {
+        if (!silent) setLoading(false);
+      }
+    },
+    [client],
+  );
+
+  // While the server is unreachable, retry silently in the background so the
+  // page connects by itself once the tracker is started.
+  useEffect(() => {
+    if (loading || !connectionError || tasks.length > 0) return undefined;
+    const timer = window.setInterval(() => {
+      void bootstrap(true);
+    }, 4000);
+    return () => window.clearInterval(timer);
+  }, [loading, connectionError, tasks.length, bootstrap]);
 
   // (re)load when the tracker URL changes
   useEffect(() => {
@@ -439,13 +452,7 @@ export function TrackerApp({
           </div>
           <div className="tt-panel-title">Нет связи с сервером трекера</div>
           <div className="tt-muted">{connectionError}</div>
-          {!embedded || !onChangeApiBase ? (
-            <div className="tt-small tt-muted">
-              Убедитесь, что трекер запущен (<span className="tt-mono">npm start</span> в папке
-              трекера) и адрес доступен:{' '}
-              <span className="tt-mono">{client.base || 'текущий адрес'}</span>.
-            </div>
-          ) : (
+          {onChangeApiBase ? (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 6, alignItems: 'center' }}>
               <div className="tt-small tt-muted">Адрес сервера трекера</div>
               <input
@@ -462,7 +469,12 @@ export function TrackerApp({
                 Подключиться
               </button>
             </div>
-          )}
+          ) : null}
+          <div className="tt-small tt-muted">
+            Сервер трекера должен быть запущен: <span className="tt-mono">npm start</span> в папке
+            трекера. Адрес: <span className="tt-mono">{client.base || 'текущий адрес'}</span>.
+            Страница переподключится автоматически.
+          </div>
           <button type="button" className="tt-btn" onClick={() => void bootstrap()}>
             <Icon name="refresh" size={15} />
             Повторить
