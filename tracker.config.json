@@ -1,0 +1,10 @@
+{
+  "PROJECT_DIR": "./example",
+  "HOST": "127.0.0.1",
+  "PORT": 4317,
+  "SNAPSHOT_MAX_AGE_HOURS": 30,
+  "SIMILARITY_THRESHOLD": 0.6,
+  "ITEMS_PRIVATE_MODE": false,
+  "MAX_ATTACHMENT_MB": 10,
+  "LOG_LEVEL": "info"
+}

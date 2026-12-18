@@ -1,0 +1,46 @@
+{
+  "name": "task-tracker",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Локальный канбан-трекер задач для человека и ИИ-агента (DeepSeek Harness) поверх markdown-файлов",
+  "type": "module",
+  "workspaces": [
+    "shared",
+    "server",
+    "web"
+  ],
+  "scripts": {
+    "build": "npm run build -w @task-tracker/shared && npm run build -w @task-tracker/server && npm run build -w @task-tracker/web && npm run build:dsh",
+    "build:dsh": "node scripts/build-dsh.mjs",
+    "prestart": "npm run build",
+    "start": "node server/dist/index.js",
+    "predev": "npm run build -w @task-tracker/shared",
+    "dev": "concurrently -n server,web -c blue,magenta \"npm run dev -w @task-tracker/server\" \"npm run dev -w @task-tracker/web\"",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "pretypecheck": "npm run build -w @task-tracker/shared",
+    "typecheck": "tsc -p shared/tsconfig.json --noEmit && tsc -p server/tsconfig.json --noEmit && tsc -p web/tsconfig.json --noEmit",
+    "lint": "eslint .",
+    "format": "prettier --write .",
+    "format:check": "prettier --check ."
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.39.5",
+    "@testing-library/react": "^16.3.3",
+    "@types/node": "^24.0.0",
+    "concurrently": "^9.2.0",
+    "esbuild": "^0.28.2",
+    "eslint": "^9.39.5",
+    "eslint-config-prettier": "^10.1.8",
+    "eslint-plugin-react-hooks": "^5.2.0",
+    "happy-dom": "^21.0.4",
+    "prettier": "^3.6.0",
+    "tsx": "^4.20.0",
+    "typescript": "^5.9.3",
+    "typescript-eslint": "^8.76.0",
+    "vitest": "^4.1.12"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

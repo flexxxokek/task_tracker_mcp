@@ -1,0 +1,20 @@
+# DeepSeek Harness bundle for the local Task Tracker.
+# 1) Connects the tracker's streamable-HTTP MCP endpoint (agent tools).
+# 2) Adds the native "Task tracker" page to the left sidebar (human UI).
+- insert:
+    - id: task-tracker-mcp
+      name: '@deepseek-ai/dsh-mcp-client'
+      config:
+        serverName: tasktracker
+        transport: streamable-http
+        url: http://127.0.0.1:4317/mcp
+        failOnStartupError: false
+        toolLoading: on-demand
+        toolCallTimeoutMs: 60000
+        reconnect:
+          enabled: true
+          initialDelayMs: 2000
+          maxDelayMs: 30000
+
+    - id: task-tracker
+      name: '@local/task-tracker'

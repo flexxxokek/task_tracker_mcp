@@ -1,0 +1,21 @@
+tools:
+  godot-mcp:
+    mode: recommend
+    note: Запуск сцен и скриншоты — обязательно для проверки результата
+  sculta:
+    mode: neutral
+    note: Только для 3D-ассетов, не для UI
+  gdscript-style:
+    mode: neutral
+    note: Стиль GDScript проекта
+  blender-pipeline:
+    mode: avoid
+    note: Пока нет в снимке — не использовать
+tag_rules:
+  ui:
+    - godot-mcp
+    - gdscript-style
+  art:
+    - sculta
+  gameplay:
+    - godot-mcp

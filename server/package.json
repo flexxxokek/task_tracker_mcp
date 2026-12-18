@@ -1,0 +1,22 @@
+{
+  "name": "@task-tracker/server",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "main": "./dist/index.js",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "dev": "tsx watch src/index.ts",
+    "start": "node dist/index.js"
+  },
+  "dependencies": {
+    "@hono/node-server": "^2.1.13",
+    "@modelcontextprotocol/sdk": "^1.32.3",
+    "@task-tracker/shared": "*",
+    "chokidar": "^4.0.3",
+    "gray-matter": "^4.0.3",
+    "hono": "^4.13.27",
+    "yaml": "^2.8.0",
+    "zod": "^4.1.0"
+  }
+}

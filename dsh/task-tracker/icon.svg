@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="Task tracker">
+  <rect x="4" y="4" width="56" height="56" rx="14" fill="#2f6fed"/>
+  <rect x="13" y="14" width="11" height="36" rx="3" fill="#ffffff" fill-opacity="0.92"/>
+  <rect x="26.5" y="14" width="11" height="26" rx="3" fill="#ffffff" fill-opacity="0.78"/>
+  <rect x="40" y="14" width="11" height="18" rx="3" fill="#ffffff" fill-opacity="0.62"/>
+  <rect x="15" y="19" width="7" height="4" rx="1.5" fill="#2f6fed"/>
+  <rect x="28.5" y="19" width="7" height="4" rx="1.5" fill="#2f6fed"/>
+  <rect x="42" y="19" width="7" height="4" rx="1.5" fill="#2f6fed"/>
+</svg>

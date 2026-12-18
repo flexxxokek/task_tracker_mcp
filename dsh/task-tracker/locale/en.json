@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Task tracker",
+    "description": "Kanban task tracker for you and the AI agent: native board page, card window, tools registry, and an MCP connection to the local tracker server.",
+    "detail": "docs/DETAIL.md"
+  }
+}

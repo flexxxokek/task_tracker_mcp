@@ -1,0 +1,33 @@
+{
+  "schema_version": 1,
+  "generated_at": "2026-12-18T20:00:00.000Z",
+  "generated_by": "deepseek-harness",
+  "items": [
+    {
+      "name": "godot-mcp",
+      "type": "mcp",
+      "description": "Запуск сцен, скриншоты, правка нод",
+      "status": "available",
+      "tools": ["run_scene", "screenshot", "edit_node"]
+    },
+    {
+      "name": "sculta",
+      "type": "mcp",
+      "description": "3D-ассеты: модели, UV, экспорт",
+      "status": "available",
+      "tools": ["eval", "inspect", "export"]
+    },
+    {
+      "name": "gdscript-style",
+      "type": "skill",
+      "description": "Стиль GDScript проекта",
+      "status": "available"
+    },
+    {
+      "name": "godot-docs",
+      "type": "skill",
+      "description": "Справка по API Godot 4",
+      "status": "available"
+    }
+  ]
+}

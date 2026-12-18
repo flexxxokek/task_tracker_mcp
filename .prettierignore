@@ -1,0 +1,8 @@
+node_modules
+dist
+.npm-cache
+.shots
+package-lock.json
+example/tasks
+dsh/task-tracker/client.js
+ТЗ*.md
