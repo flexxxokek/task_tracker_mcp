@@ -18,3 +18,5 @@
 
     - id: task-tracker
       name: '@local/task-tracker'
+      config:
+        autoStart: true

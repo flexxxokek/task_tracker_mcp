@@ -114,7 +114,7 @@ npm start
 | `npm run build`                   | Собирает `shared`, `server`, `web` и `dsh/task-tracker/client.js`                                        |
 | `npm start`                       | Сборка + запуск сервера (`node server/dist/index.js`)                                                    |
 | `npm run dev`                     | Режим разработки: сервер (`tsx watch`) + Vite dev-server с прокси `/api`, `/events`, `/mcp` на 4317      |
-| `npm test`                        | Vitest: ядро, хранилище, планировщик, workspace, HTTP API, реальный MCP-клиент, UI-сценарии (114 тестов) |
+| `npm test`                        | Vitest: ядро, хранилище, планировщик, workspace, HTTP API, реальный MCP-клиент, UI-сценарии (118 тестов) |
 | `npm run typecheck`               | `tsc --noEmit` для `shared`, `server`, `web`                                                             |
 | `npm run lint`                    | ESLint (flat config, TypeScript + react-hooks)                                                           |
 | `npm run format` / `format:check` | Prettier                                                                                                 |
@@ -160,6 +160,7 @@ tracker.config.json
 - **MCP-подключение** `tasktracker` → `http://127.0.0.1:4317/mcp` (streamable HTTP, `toolLoading: on-demand`, автопереподключение). В сессии агента появляются инструменты `mcp__tasktracker__*` (при on-demand — через `mcp__tasktracker__load_tools`).
 - **Встроенная страница «Трекер задач»** в левой панели DSH: тот же React-канбан (колонки, drag-and-drop, карточка, журнал, вложения, страница «Инструменты», планировщик), отрисованный нативно в слоте `main` и наследующий тему хоста (`--dsw-alias-*`).
 - **Страница «Трекер задач»** начинается с выбора workspace (недавние + все + добавление, включая подсказки «Из DeepSeek Harness») и по умолчанию открывает предыдущий workspace; в шапке доски — переключатель workspace.
+- **Автозапуск и остановка сервера**: Host-часть бандла при старте DeepSeek Harness проверяет `health` трекера; если сервер не запущен — выполняет `npm start` в корне трекера (сборка + запуск, лог пишется во временный файл ОС) и ждёт готовности, после чего подключаются MCP и страница. При выходе из DSH или выключении плагина запущенный им процесс останавливается. Если сервер уже был запущен до этого (например, вручную в терминале), бандл его не перезапускает и не выключает. Отключается через `config.autoStart: false` в строке `task-tracker` (`cordis.patch.yml`); URL берётся из `config.url` или из `HOST`/`PORT` в `tracker.config.json`.
 - **Кнопка «Открыть во вкладке браузера»**: открывает standalone-версию в штатной вкладке Browser правой панели DSH (в Desktop это Electron `<webview>`, в Web — iframe). Трекер отдаёт страницу без запрета фреймов (CSP `frame-ancestors` разрешает только loopback) и с CORS для loopback-origin'ов и `dsh-app://app`.
 - **Кнопка «Отдать агенту» в окне карточки**: доступна для задач в `todo` с `ai_allowed = true`, когда в workspace нет другой задачи в работе. Открывает диалог с настраиваемым шаблоном промпта (плейсхолдеры `{{workspace}}`, `{{workspaceName}}`, `{{taskId}}`, `{{title}}`), предпросмотром и необязательным id пресета агента (`standard`, `chat`, `ptc`, `minimal`, `cordis` или свой). По кнопке «Открыть сессию» находим (или при необходимости создаём) DSH workspace по папке `projectDir` трекера, вызываем `ctx.uiWorkspace.startSession(workspaceId, { prompt, whenDraftExists: 'replace', agentPreset? })` — DSH переключается на новую сессию в нужном workspace с промптом в поле ввода (промпт можно отредактировать и отправить вручную, токены до отправки не тратятся). Агент берёт именно эту задачу через `claim_task`. Шаблон и пресет запоминаются в `localStorage` страницы DSH; в обычном браузере кнопки нет (там остаётся «Копировать команду для агента»).
 
@@ -315,7 +316,7 @@ templates:
 ## Проверка
 
 ```bash
-npm test          # 114 тестов: ядро, права, видимость, парсинг, дубли, слои подсказок,
+npm test          # 118 тестов: ядро, права, видимость, парсинг, дубли, слои подсказок,
                   # хранилище/watcher, инструменты, планировщик, workspace (изоляция, история,
                   # MCP workspace, добавление/удаление, DSH-подсказки), HTTP API, реальный MCP-клиент,
                   # UI-сценарии доски/карточки/инструментов/выбора workspace в happy-dom

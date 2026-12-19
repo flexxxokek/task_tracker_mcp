@@ -18,6 +18,23 @@ Option A — Plugins manager (Desktop / Web GUI):
 
 Option B — profile patch (advanced): add the bundle directory to `dsh.profile.bundles` or install it with the harness CLI; the bundle patch inserts the MCP row and the client row.
 
+## Server lifecycle (autostart/autostop)
+
+The Host half (`index.js`) starts the tracker server for you: when DeepSeek Harness boots it checks `GET /api/health` at the tracker URL (read from `tracker.config.json` `HOST`/`PORT`, or `config.url`) and, if the server is not running, spawns `npm start` in the repository root (`dsh/task-tracker/../..`). It polls health until the server is ready (the `npm start` prestart build is included; timeout `startTimeoutMs`, default 60000 ms) and logs the child output to `os.tmpdir()/task-tracker-autostart-<hash>.log`. A PID state file (`os.tmpdir()/task-tracker-autostart-<hash>.json`) lets the next DSH start adopt a server left over from a force-killed previous run. When the plugin is disposed or the harness exits, the process group it started (`npm start` + `node server/dist/index.js`) is terminated (SIGTERM, then SIGKILL fallback). A server that was already running before DSH started (for example started manually in a terminal) is **not** claimed, restarted or stopped.
+
+Row options (`config` of the `task-tracker` row in `cordis.patch.yml`, all optional):
+
+| Key                     | Default                                           | Meaning                              |
+| ----------------------- | ------------------------------------------------- | ------------------------------------ |
+| `autoStart`             | `true`                                            | `false` disables the whole lifecycle |
+| `projectDir`            | repository root inferred from `index.js`          | directory where `npm start` runs     |
+| `url`                   | `http://HOST:PORT` from `tracker.config.json`     | tracker URL used for health checks   |
+| `command` / `args`      | resolved `npm` / `['start']`                      | command to spawn                     |
+| `startTimeoutMs`        | `60000`                                           | how long to wait for `/api/health`   |
+| `stateFile` / `logFile` | `os.tmpdir()/task-tracker-autostart-*.json\|.log` | override locations                   |
+
+On POSIX the child is spawned in its own process group so the whole `npm start` tree is stopped; common system PATH directories (`/usr/sbin`, `/usr/local/bin`, `/usr/bin`, `/bin`) are appended for the child so a minimal desktop PATH still finds `npm`/`node`.
+
 ## Requirements
 
 - DeepSeek Harness `0.3.x` (`engines.dsh: ^0.3.0-rc.2`).
