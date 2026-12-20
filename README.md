@@ -109,16 +109,16 @@ npm start
 
 ## Скрипты
 
-| Команда                           | Что делает                                                                                               |
-| --------------------------------- | -------------------------------------------------------------------------------------------------------- |
-| `npm run build`                   | Собирает `shared`, `server`, `web` и `dsh/task-tracker/client.js`                                        |
-| `npm start`                       | Сборка + запуск сервера (`node server/dist/index.js`)                                                    |
-| `npm run dev`                     | Режим разработки: сервер (`tsx watch`) + Vite dev-server с прокси `/api`, `/events`, `/mcp` на 4317      |
-| `npm test`                        | Vitest: ядро, хранилище, планировщик, workspace, HTTP API, реальный MCP-клиент, UI-сценарии (118 тестов) |
-| `npm run typecheck`               | `tsc --noEmit` для `shared`, `server`, `web`                                                             |
-| `npm run lint`                    | ESLint (flat config, TypeScript + react-hooks)                                                           |
-| `npm run format` / `format:check` | Prettier                                                                                                 |
-| `npm run build:dsh`               | Только пересборка клиентской части DSH-бандла                                                            |
+| Команда                           | Что делает                                                                                              |
+| --------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| `npm run build`                   | Собирает `shared`, `server`, `web` и `dsh/task-tracker/client.js`                                       |
+| `npm start`                       | Сборка + запуск сервера (`node server/dist/index.js`)                                                   |
+| `npm run dev`                     | Режим разработки: сервер (`tsx watch`) + Vite dev-server с прокси `/api`, `/events`, `/mcp` на 4317     |
+| `npm test`                        | Vitest: ядро, хранилище, планировщик, workspace, HTTP API, реальный MCP-клиент, UI-сценарии (122 теста) |
+| `npm run typecheck`               | `tsc --noEmit` для `shared`, `server`, `web`                                                            |
+| `npm run lint`                    | ESLint (flat config, TypeScript + react-hooks)                                                          |
+| `npm run format` / `format:check` | Prettier                                                                                                |
+| `npm run build:dsh`               | Только пересборка клиентской части DSH-бандла                                                           |
 
 ## Структура
 
@@ -316,7 +316,7 @@ templates:
 ## Проверка
 
 ```bash
-npm test          # 118 тестов: ядро, права, видимость, парсинг, дубли, слои подсказок,
+npm test          # 122 теста: ядро, права, видимость, парсинг, дубли, слои подсказок,
                   # хранилище/watcher, инструменты, планировщик, workspace (изоляция, история,
                   # MCP workspace, добавление/удаление, DSH-подсказки), HTTP API, реальный MCP-клиент,
                   # UI-сценарии доски/карточки/инструментов/выбора workspace в happy-dom

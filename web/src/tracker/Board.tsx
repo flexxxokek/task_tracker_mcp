@@ -4,9 +4,11 @@ import {
   DndContext,
   DragOverlay,
   PointerSensor,
+  pointerWithin,
   useDroppable,
   useSensor,
   useSensors,
+  type CollisionDetection,
   type DragEndEvent,
   type DragStartEvent,
 } from '@dnd-kit/core';
@@ -21,6 +23,31 @@ import {
 } from './format';
 import { CardBody, TaskCard } from './TaskCard';
 import { Icon } from './ui';
+
+/**
+ * Resolve the drop target by the pointer position, not by whichever droppable
+ * corner happens to be nearest: with a full Inbox and an empty Todo column the
+ * nearest corners belonged to Inbox cards, so drops into the empty Todo column
+ * were treated as Inbox reorders. Columns are preferred only when the pointer
+ * is not over a card; a drop in the gap between columns falls back to the
+ * nearest column.
+ */
+export const boardCollisionDetection: CollisionDetection = (args) => {
+  const pointerCollisions = pointerWithin(args);
+  if (pointerCollisions.length > 0) {
+    const cardCollisions = pointerCollisions.filter((collision) =>
+      String(collision.id).startsWith('task:'),
+    );
+    if (cardCollisions.length > 0) return cardCollisions;
+    return pointerCollisions.filter((collision) => String(collision.id).startsWith('column:'));
+  }
+  return closestCorners({
+    ...args,
+    droppableContainers: args.droppableContainers.filter((container) =>
+      String(container.id).startsWith('column:'),
+    ),
+  });
+};
 
 export interface BoardProps {
   tasks: TaskView[];
@@ -274,7 +301,7 @@ export function Board({
   return (
     <DndContext
       sensors={sensors}
-      collisionDetection={closestCorners}
+      collisionDetection={boardCollisionDetection}
       onDragStart={handleDragStart}
       onDragEnd={handleDragEnd}
       onDragCancel={() => setActiveTask(null)}
