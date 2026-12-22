@@ -78,6 +78,18 @@ export interface ClaimResult {
   task?: TaskView;
   feedback?: JournalEntry[];
   answer?: JournalEntry[];
+  /** Escalation rule for the agent; present on a successful claim. */
+  reminder?: string;
+}
+
+const BLOCK_TASK_REMINDER =
+  'Если для продолжения не хватает данных, инструмента, доступа или требуется решение человека — открытые вопросы или варианты без выбранного в описании/доках, тег needs-decision, продуктовый/дизайнерский/балансовый выбор, противоречия в требованиях, нечем проверить критерий — ОБЯЗАТЕЛЬНО вызови block_task с одним конкретным вопросом и остановись. Не выбирай вариант сам, не делай молчаливых допущений, не задавай вопрос только в чате и не оставляй задачу in_progress. После ответа человека задача вернётся в todo с записью answer, и её возьмут заново.';
+
+function claimReminder(task: TaskView): string {
+  const needsDecision = task.tags.includes('needs-decision')
+    ? 'Задача помечена needs-decision: если в описании или журнале всё ещё нет принятого человеком решения, сначала вызови block_task и остановись. '
+    : '';
+  return `${needsDecision}${BLOCK_TASK_REMINDER}`;
 }
 
 function parseInput<S extends z.ZodType>(schema: S, input: unknown): z.output<S> {
@@ -583,6 +595,7 @@ export class TrackerService {
       task: view,
       feedback,
       answer: feedback,
+      reminder: claimReminder(view),
     };
   }
 

@@ -601,4 +601,24 @@ describe('tracker core rules', () => {
     ]);
     expect(await svc().cleanupLegacyJournalHuman()).toEqual({ removed: 0, tasksChanged: 0 });
   });
+
+  it('claim responses include a block_task reminder and flag needs-decision tasks', async () => {
+    const normal = await svc().createTaskHuman({ title: 'Обычная' });
+    const first = await svc().agentClaimTask({ id: normal.id });
+    expect(first.claimed).toBe(true);
+    expect(first.reminder).toContain('block_task');
+    expect(first.reminder).toContain('in_progress');
+    expect(first.reminder).not.toContain('Задача помечена needs-decision');
+    await svc().agentSubmitForReview({ id: normal.id, summary: 'ok' });
+
+    const decision = await svc().createTaskHuman({
+      title: 'Нужно решение',
+      tags: ['needs-decision'],
+    });
+    const second = await svc().agentClaimNext({});
+    expect(second.claimed).toBe(true);
+    expect(second.task?.id).toBe(decision.id);
+    expect(second.reminder).toContain('Задача помечена needs-decision');
+    expect(second.reminder).toContain('block_task');
+  });
 });

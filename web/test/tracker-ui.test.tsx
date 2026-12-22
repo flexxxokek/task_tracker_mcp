@@ -197,6 +197,8 @@ describe('TrackerApp UI (happy-dom)', () => {
     await screen.findByRole('dialog', { name: 'Отдать задачу агенту' });
     const preview = screen.getByTestId('handoff-preview');
     expect(preview.textContent).toContain('claim_task(id=1');
+    expect(preview.textContent).toContain('block_task(id=1');
+    expect(preview.textContent).toContain('needs-decision');
     expect(preview.textContent).toContain('workspace: default');
     expect(preview.textContent).toContain('Патрулирование врагов');
 

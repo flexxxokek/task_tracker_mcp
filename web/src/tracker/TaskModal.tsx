@@ -50,6 +50,11 @@ export interface TaskModalHandoff {
 }
 
 export const DEFAULT_HANDOFF_PROMPT = `Начинай (workspace: {{workspace}}, задача: #{{taskId}}).
+Задача #{{taskId}} «{{title}}». Возьми именно её через claim_task(id={{taskId}}, workspace="{{workspace}}") и выполни по инструкциям трекера из AGENTS.md. Не переводи задачу в done — по завершении приложи результат и вызови submit_for_review.
+
+Если для выполнения не хватает данных, MCP-инструмента/скила, доступа или нужно решение человека (открытые вопросы или варианты без выбранного в описании/доках, тег needs-decision, продуктовый/дизайнерский/балансовый выбор) — ОБЯЗАТЕЛЬНО вызови block_task(id={{taskId}}, question="...") с одним конкретным вопросом и остановись. Не выбирай вариант сам, не делай молчаливых допущений, не задавай вопрос только в чате и не оставляй задачу in_progress. Перед submit_for_review убедись, что открытых вопросов не осталось.`;
+
+const LEGACY_HANDOFF_PROMPT_V1 = `Начинай (workspace: {{workspace}}, задача: #{{taskId}}).
 Задача #{{taskId}} «{{title}}». Возьми именно её через claim_task(id={{taskId}}, workspace="{{workspace}}") и выполни по инструкциям трекера из AGENTS.md. Не переводи задачу в done — по завершении приложи результат и вызови submit_for_review.`;
 
 const HANDOFF_PROMPT_KEY = 'tt-handoff-prompt-template';
@@ -70,6 +75,12 @@ function writeStoredSetting(key: string, value: string): void {
   } catch {
     // storage can be unavailable in sandboxed frames
   }
+}
+
+function initialHandoffTemplate(): string {
+  const stored = readStoredSetting(HANDOFF_PROMPT_KEY);
+  if (!stored || stored === LEGACY_HANDOFF_PROMPT_V1) return DEFAULT_HANDOFF_PROMPT;
+  return stored;
 }
 
 /** Replace the supported {{placeholders}} in a handoff prompt template. */
@@ -113,9 +124,7 @@ export function TaskModal(props: TaskModalProps): ReactNode {
   const [lightbox, setLightbox] = useState<{ url: string; caption?: string } | null>(null);
   // handoff dialog ("Отдать агенту")
   const [handoffOpen, setHandoffOpen] = useState(false);
-  const [handoffTemplate, setHandoffTemplate] = useState<string>(
-    () => readStoredSetting(HANDOFF_PROMPT_KEY) ?? DEFAULT_HANDOFF_PROMPT,
-  );
+  const [handoffTemplate, setHandoffTemplate] = useState<string>(initialHandoffTemplate);
   const [handoffPreset, setHandoffPreset] = useState<string>(
     () => readStoredSetting(HANDOFF_PRESET_KEY) ?? '',
   );
