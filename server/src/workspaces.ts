@@ -307,6 +307,37 @@ export class WorkspaceManager {
     );
   }
 
+  /** Remove legacy manual-move `status` entries from the journals of every workspace. */
+  async cleanupLegacyJournal(): Promise<
+    Array<{ workspace: string; removed: number; tasksChanged: number; error?: string }>
+  > {
+    const results: Array<{
+      workspace: string;
+      removed: number;
+      tasksChanged: number;
+      error?: string;
+    }> = [];
+    for (const runtime of this.runtimes.values()) {
+      try {
+        const result = await runtime.service.cleanupLegacyJournalHuman();
+        results.push({ workspace: runtime.workspace.id, ...result });
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        this.logger.warn('не удалось очистить журнал workspace', {
+          id: runtime.workspace.id,
+          error: message,
+        });
+        results.push({
+          workspace: runtime.workspace.id,
+          removed: 0,
+          tasksChanged: 0,
+          error: message,
+        });
+      }
+    }
+    return results;
+  }
+
   getActiveId(): string {
     return this.activeId;
   }

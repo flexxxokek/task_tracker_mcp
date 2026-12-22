@@ -445,4 +445,61 @@ describe('workspaces', () => {
     const external2 = res2.json.available.find((w: any) => w.title === 'External');
     expect(external2).toMatchObject({ registered: true, workspaceId: 'external' });
   });
+
+  it('cleans legacy manual status entries across all workspaces via the maintenance route', async () => {
+    const { api } = await setup();
+    const created = await api('POST', '/api/workspaces/alpha/tasks', { title: 'Alpha legacy' });
+    const id = created.json.task.id as number;
+    for (const ws of ['alpha', 'beta']) {
+      const runtime = ctx!.tracker.workspaces.getRuntime(ws);
+      const taskId =
+        ws === 'alpha'
+          ? id
+          : (await api('POST', '/api/workspaces/beta/tasks', { title: 'Beta legacy' })).json.task
+              .id;
+      await runtime.store.runExclusive(async () => {
+        await runtime.store.updateUnlocked(taskId, (current) => ({
+          frontmatter: { ...current.frontmatter },
+          description: current.description,
+          criteria: current.criteria.map((c) => ({ ...c })),
+          journal: [
+            ...current.journal,
+            {
+              time: '2026-12-19T09:00:00.000Z',
+              actor: 'human',
+              type: 'status',
+              text: 'inbox → todo',
+              tools_used: [],
+              attachments: [],
+            },
+            {
+              time: '2026-12-19T09:01:00.000Z',
+              actor: 'human',
+              type: 'status',
+              text: 'review → done',
+              tools_used: [],
+              attachments: [],
+            },
+          ],
+        }));
+      });
+    }
+    const cleaned = await api('POST', '/api/maintenance/cleanup-legacy-journal');
+    expect(cleaned.status).toBe(200);
+    expect(cleaned.json.removed).toBe(2);
+    expect(cleaned.json.tasksChanged).toBe(2);
+    expect(cleaned.json.workspaces).toEqual([
+      { workspace: 'alpha', removed: 1, tasksChanged: 1 },
+      { workspace: 'beta', removed: 1, tasksChanged: 1 },
+    ]);
+    for (const ws of ['alpha', 'beta']) {
+      const tasks = await api('GET', `/api/workspaces/${ws}/tasks`);
+      const statuses = tasks.json.tasks.flatMap((t: any) =>
+        t.journal.filter((e: any) => e.type === 'status').map((e: any) => e.text),
+      );
+      expect(statuses).toEqual(['review → done']);
+    }
+    const again = await api('POST', '/api/maintenance/cleanup-legacy-journal');
+    expect(again.json.removed).toBe(0);
+  });
 });

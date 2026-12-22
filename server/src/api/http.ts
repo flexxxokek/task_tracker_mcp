@@ -373,6 +373,14 @@ export function createHttpApp(deps: HttpAppDeps): Hono {
     return c.json({ available: manager.getDshWorkspaceSuggestions() });
   });
 
+  // ── maintenance ──────────────────────────────────────────────────────────
+  app.post('/api/maintenance/cleanup-legacy-journal', async (c) => {
+    const workspaces = await manager.cleanupLegacyJournal();
+    const removed = workspaces.reduce((sum, item) => sum + item.removed, 0);
+    const tasksChanged = workspaces.reduce((sum, item) => sum + item.tasksChanged, 0);
+    return c.json({ removed, tasksChanged, workspaces });
+  });
+
   // ── explicit workspace routes ────────────────────────────────────────────
   registerWorkspaceRoutes(
     app,

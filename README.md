@@ -112,7 +112,7 @@ npm start
 | `npm run build`                   | Собирает `shared`, `server`, `web` и `dsh/task-tracker/client.js`                                   |
 | `npm start`                       | Сборка + запуск сервера (`node server/dist/index.js`)                                               |
 | `npm run dev`                     | Режим разработки: сервер (`tsx watch`) + Vite dev-server с прокси `/api`, `/events`, `/mcp` на 4317 |
-| `npm test`                        | Vitest: ядро, хранилище, workspace, HTTP API, реальный MCP-клиент, UI-сценарии (92 теста)           |
+| `npm test`                        | Vitest: ядро, хранилище, workspace, HTTP API, реальный MCP-клиент, UI-сценарии (94 теста)           |
 | `npm run typecheck`               | `tsc --noEmit` для `shared`, `server`, `web`                                                        |
 | `npm run lint`                    | ESLint (flat config, TypeScript + react-hooks)                                                      |
 | `npm run format` / `format:check` | Prettier                                                                                            |
@@ -206,6 +206,7 @@ REST под `/api` (актор `human`), SSE `/events`, MCP `/mcp`. Данные
 - `POST /api/workspaces/:id/open`, `PUT /api/active-workspace` `{ workspace }` — сделать workspace активным и записать в историю
 - `DELETE /api/workspaces/:id` — убрать workspace, добавленный из UI (файлы сохраняются)
 - `GET /api/dsh/workspaces` — подсказки из хранилища workspace DeepSeek Harness
+- `POST /api/maintenance/cleanup-legacy-journal` — во всех workspace удаляет из журналов задач устаревшие `status`-записи ручных переносов (не должны были бы появляться в текущей версии; сохраняются записи агента и `review → done` от принятия), не меняет `updated_at`; возвращает `{ removed, tasksChanged, workspaces }`
 - `GET /api/workspaces/:wsId/tasks?status=&tag=&ai_allowed=&search=&limit=` → `{ tasks, invalid }` (и остальные маршруты задач/SSE — см. ниже)
 - `GET /api/tasks?status=&tag=&ai_allowed=&search=&limit=` → `{ tasks, invalid }`
 - `POST /api/tasks`, `GET/PATCH/DELETE /api/tasks/:id`
@@ -281,7 +282,7 @@ godot_refs: [res://enemies/patrol.gd]
 ## Проверка
 
 ```bash
-npm test          # 92 теста: ядро, права, видимость, парсинг, дубли,
+npm test          # 94 теста: ядро, права, видимость, парсинг, дубли,
                   # хранилище/watcher, workspace (изоляция, история,
                   # MCP workspace, добавление/удаление, DSH-подсказки), HTTP API, реальный MCP-клиент,
                   # UI-сценарии доски/карточки/выбора workspace в happy-dom, autostart DSH

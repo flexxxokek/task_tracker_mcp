@@ -298,7 +298,11 @@ export class TaskStore {
     return stored;
   }
 
-  async updateUnlocked(id: number, mutate: (task: StoredTask) => TaskData): Promise<StoredTask> {
+  async updateUnlocked(
+    id: number,
+    mutate: (task: StoredTask) => TaskData,
+    options: { touch?: boolean } = {},
+  ): Promise<StoredTask> {
     const existing = this.tasks.get(id);
     if (!existing) throw taskNotFound(id);
     const next = mutate(existing);
@@ -308,7 +312,7 @@ export class TaskStore {
     const updated: TaskData = {
       frontmatter: {
         ...next.frontmatter,
-        updated_at: this.now().toISOString(),
+        ...(options.touch === false ? {} : { updated_at: this.now().toISOString() }),
       },
       description: next.description,
       criteria: next.criteria,

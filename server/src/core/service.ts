@@ -108,6 +108,17 @@ function cloneData(task: TaskData): TaskData {
   };
 }
 
+/**
+ * Journal `status` entries created by manual human moves in older versions.
+ * The current version only writes `review → done` for humans (accept); all
+ * other human status transitions were board drags/selects and are not logged.
+ */
+function isLegacyManualStatusEntry(entry: JournalEntry): boolean {
+  return (
+    entry.type === 'status' && entry.actor === 'human' && entry.text.trim() !== 'review → done'
+  );
+}
+
 /** Core rules shared by the HTTP API (human) and the MCP adapter (agent). */
 export class TrackerService {
   readonly store: TaskStore;
@@ -295,6 +306,34 @@ export class TrackerService {
         return next;
       });
       return this.buildTaskView(updated);
+    });
+  }
+
+  /**
+   * Human maintenance: drop legacy `status` entries from manual board moves
+   * that the current version no longer writes, across all tasks of a
+   * workspace. Tasks are rewritten without changing updated_at.
+   */
+  async cleanupLegacyJournalHuman(): Promise<{ removed: number; tasksChanged: number }> {
+    return this.withState(async () => {
+      let removed = 0;
+      let tasksChanged = 0;
+      for (const task of this.store.listUnlocked()) {
+        const count = task.journal.filter(isLegacyManualStatusEntry).length;
+        if (count === 0) continue;
+        await this.store.updateUnlocked(
+          task.frontmatter.id,
+          (current) => {
+            const next = cloneData(current);
+            next.journal = next.journal.filter((entry) => !isLegacyManualStatusEntry(entry));
+            return next;
+          },
+          { touch: false },
+        );
+        removed += count;
+        tasksChanged += 1;
+      }
+      return { removed, tasksChanged };
     });
   }
 

@@ -541,4 +541,64 @@ describe('tracker core rules', () => {
       code: 'VALIDATION_ERROR',
     });
   });
+
+  it('cleanupLegacyJournalHuman removes legacy manual status entries and keeps meaningful ones', async () => {
+    const task = await svc().createTaskHuman({ title: 'Legacy', description: 'x' });
+    await svc().agentClaimNext({});
+    await svc().agentSubmitForReview({ id: task.id, summary: 'Готово' });
+    await svc().acceptTaskHuman(task.id);
+    await svc().addJournalHuman(task.id, { type: 'comment', text: 'Комментарий' });
+    await ctx.tracker.store.runExclusive(async () => {
+      await ctx.tracker.store.updateUnlocked(task.id, (current) => {
+        const next = {
+          frontmatter: {
+            ...current.frontmatter,
+            tags: [...current.frontmatter.tags],
+            godot_refs: [...current.frontmatter.godot_refs],
+          },
+          description: current.description,
+          criteria: current.criteria.map((c) => ({ ...c })),
+          journal: current.journal.map((j) => ({
+            ...j,
+            tools_used: [...j.tools_used],
+            attachments: [...j.attachments],
+          })),
+        };
+        next.journal.unshift(
+          {
+            time: '2026-12-19T10:00:00.000Z',
+            actor: 'human',
+            type: 'status',
+            text: 'todo → inbox',
+            tools_used: [],
+            attachments: [],
+          },
+          {
+            time: '2026-12-19T10:01:00.000Z',
+            actor: 'human',
+            type: 'status',
+            text: 'inbox → todo',
+            tools_used: [],
+            attachments: [],
+          },
+        );
+        return next;
+      });
+    });
+    const seeded = await svc().getTaskHuman(task.id);
+    const seededUpdatedAt = seeded.updated_at;
+    expect(seeded.journal.filter((e) => e.type === 'status')).toHaveLength(4);
+
+    const result = await svc().cleanupLegacyJournalHuman();
+    expect(result).toEqual({ removed: 2, tasksChanged: 1 });
+    const cleaned = await svc().getTaskHuman(task.id);
+    expect(cleaned.updated_at).toBe(seededUpdatedAt);
+    expect(cleaned.journal.map((e) => `${e.actor}:${e.type}:${e.text}`)).toEqual([
+      'agent:status:todo → in_progress',
+      'agent:report:Готово',
+      'human:status:review → done',
+      'human:comment:Комментарий',
+    ]);
+    expect(await svc().cleanupLegacyJournalHuman()).toEqual({ removed: 0, tasksChanged: 0 });
+  });
 });
