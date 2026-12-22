@@ -1,7 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import type { TaskView, UpdateTaskHumanInput } from '@task-tracker/shared';
+import { compareForClaim, type TaskView, type UpdateTaskHumanInput } from '@task-tracker/shared';
+import { BatchHandoffDialog } from './BatchHandoffDialog';
 import { Board } from './Board';
-import { ApiError, TrackerClient, type HandoffHandler, type WorkspaceInfo } from './data';
+import {
+  ApiError,
+  TrackerClient,
+  type BatchHandoffHandler,
+  type HandoffHandler,
+  type WorkspaceInfo,
+} from './data';
 import type { Status } from './format';
 import { TRACKER_CSS } from './styles';
 import { TaskModal } from './TaskModal';
@@ -22,6 +29,8 @@ export interface WorkspaceBoardProps {
   onOpenInBrowser?: () => void;
   /** DSH integration: open a new harness session for a task in this workspace. */
   onHandToAgent?: HandoffHandler;
+  /** DSH integration: open a new harness session for all AI-visible Todo tasks. */
+  onHandBatchToAgent?: BatchHandoffHandler;
   /** Return to the workspace chooser page. */
   onSwitchWorkspace: () => void;
 }
@@ -40,6 +49,7 @@ export function WorkspaceBoard({
   onToggleTheme,
   onOpenInBrowser,
   onHandToAgent,
+  onHandBatchToAgent,
   onSwitchWorkspace,
 }: WorkspaceBoardProps): ReactNode {
   const client = useMemo(() => new TrackerClient(apiBase, workspace.id), [apiBase, workspace.id]);
@@ -51,6 +61,7 @@ export function WorkspaceBoard({
   const [connectionError, setConnectionError] = useState<string | null>(null);
   const [live, setLive] = useState<LiveState>('connecting');
   const [selectedId, setSelectedId] = useState<number | null>(null);
+  const [batchHandoffOpen, setBatchHandoffOpen] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<number>>(() => new Set());
   const [tagFilter, setTagFilter] = useState('');
   const [aiFilter, setAiFilter] = useState<'all' | 'ai' | 'human'>('all');
@@ -350,6 +361,32 @@ export function WorkspaceBoard({
     [tasks, selectedId],
   );
 
+  /** AI-visible tasks in Todo, in the same order `claim_next_task` would pick them. */
+  const batchTodoTasks = useMemo(
+    () =>
+      tasks
+        .filter((task) => task.status === 'todo' && task.ai_allowed)
+        .sort((a, b) =>
+          compareForClaim(
+            { id: a.id, priority: a.priority, order: a.order },
+            { id: b.id, priority: b.priority, order: b.order },
+          ),
+        ),
+    [tasks],
+  );
+  const hiddenTodoCount = useMemo(
+    () => tasks.filter((task) => task.status === 'todo' && !task.ai_allowed).length,
+    [tasks],
+  );
+  const batchHandoffBlockedReason = useMemo(() => {
+    if (batchTodoTasks.length === 0) return 'В Todo нет задач, доступных ИИ.';
+    const other = tasks.find((task) => task.status === 'in_progress' && task.ai_allowed);
+    if (other) {
+      return `В workspace уже есть задача в работе: #${other.id} «${other.title}». Завершите или заблокируйте её.`;
+    }
+    return null;
+  }, [batchTodoTasks.length, tasks]);
+
   /** Why the "hand to agent" action is unavailable for a task in this workspace (null = available). */
   const handoffBlockedReason = (task: TaskView): string | null => {
     if (!task.ai_allowed) return 'Задача закрыта от ИИ (ai_allowed = false) — агент её не видит.';
@@ -537,6 +574,21 @@ export function WorkspaceBoard({
           <option value="ai">Только для ИИ</option>
           <option value="human">Только для меня</option>
         </select>
+        {onHandBatchToAgent && (
+          <button
+            type="button"
+            className="tt-btn tt-btn-sm tt-btn-primary tt-handoff-button"
+            disabled={batchHandoffBlockedReason !== null}
+            title={
+              batchHandoffBlockedReason ??
+              'Открыть новую сессию DeepSeek Harness и передать агенту все доступные задачи из Todo'
+            }
+            onClick={() => setBatchHandoffOpen(true)}
+          >
+            <Icon name="robot" size={14} />
+            Отдать все из Todo ({batchTodoTasks.length})
+          </button>
+        )}
         <button
           type="button"
           className="tt-btn tt-btn-sm"
@@ -677,6 +729,24 @@ export function WorkspaceBoard({
                 }
               : undefined
           }
+        />
+      )}
+      {onHandBatchToAgent && batchHandoffOpen && (
+        <BatchHandoffDialog
+          workspaceId={workspace.id}
+          workspaceName={workspace.name}
+          workspacePath={workspace.projectDir}
+          tasks={batchTodoTasks}
+          hiddenCount={hiddenTodoCount}
+          onClose={() => setBatchHandoffOpen(false)}
+          onHand={async (input) => {
+            await onHandBatchToAgent({
+              workspace,
+              tasks: batchTodoTasks,
+              prompt: input.prompt,
+              ...(input.agentPreset ? { agentPreset: input.agentPreset } : {}),
+            });
+          }}
         />
       )}
       <ToastHost toasts={toasts} onDismiss={dismissToast} />

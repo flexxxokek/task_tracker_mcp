@@ -13,7 +13,7 @@
  */
 import * as React from 'react';
 import { TrackerApp } from '../../../web/src/tracker/TrackerApp';
-import type { HandoffRequest } from '../../../web/src/tracker/data';
+import type { BatchHandoffRequest, HandoffRequest } from '../../../web/src/tracker/data';
 
 const NS = 'task-tracker';
 const BASE_URL_KEY = 'tt-dsh-base-url';
@@ -48,6 +48,7 @@ function normalizeBase(value: string): string {
 interface TrackerPageProps {
   openBrowserTab?: (url: string) => boolean;
   handToAgent?: (request: HandoffRequest) => Promise<void>;
+  handBatchToAgent?: (request: BatchHandoffRequest) => Promise<void>;
   t?: (key: string) => string;
 }
 
@@ -93,6 +94,7 @@ function TrackerPage(props: TrackerPageProps): React.ReactElement {
         onOpenInBrowser={openInBrowser}
         onChangeApiBase={changeBase}
         onHandToAgent={props.handToAgent}
+        onHandBatchToAgent={props.handBatchToAgent}
       />
     </div>
   );
@@ -189,11 +191,15 @@ export function apply(ctx: Record<string, any>): void {
   };
 
   /**
-   * Hand a concrete task to DeepSeek Harness: find (or register) the harness
-   * workspace matching the tracker workspace folder, open a new session there
-   * and prefill its composer with the handoff prompt. The user still sends it.
+   * Open (or create) the harness workspace matching a tracker workspace
+   * folder and start a new session with the prompt in its composer. The user
+   * still sends the prompt, so nothing is spent before they confirm.
    */
-  const handToAgent = async (request: HandoffRequest): Promise<void> => {
+  const openAgentSession = async (
+    workspace: HandoffRequest['workspace'],
+    prompt: string,
+    agentPreset?: string,
+  ): Promise<void> => {
     const uiWorkspace = ctx.uiWorkspace;
     const workspaces = ctx.workspaces;
     if (!uiWorkspace || typeof uiWorkspace.startSession !== 'function') {
@@ -201,28 +207,28 @@ export function apply(ctx: Record<string, any>): void {
         'DeepSeek Harness: сервис uiWorkspace недоступен — не удалось открыть новую сессию.',
       );
     }
-    let dshWorkspace = findDshWorkspace(request.workspace.projectDir);
+    let dshWorkspace = findDshWorkspace(workspace.projectDir);
     if (!dshWorkspace) {
       if (!workspaces || typeof workspaces.create !== 'function') {
         throw new Error(
-          `DeepSeek Harness: не удалось найти workspace для папки ${request.workspace.projectDir}.`,
+          `DeepSeek Harness: не удалось найти workspace для папки ${workspace.projectDir}.`,
         );
       }
       try {
-        dshWorkspace = await workspaces.create({ path: request.workspace.projectDir });
+        dshWorkspace = await workspaces.create({ path: workspace.projectDir });
       } catch (error) {
         throw new Error(
-          `Не удалось создать workspace DeepSeek Harness для папки ${request.workspace.projectDir}: ${
+          `Не удалось создать workspace DeepSeek Harness для папки ${workspace.projectDir}: ${
             error instanceof Error ? error.message : String(error)
           }`,
         );
       }
     }
     const options: Record<string, unknown> = {
-      prompt: request.prompt,
+      prompt,
       whenDraftExists: 'replace',
     };
-    const preset = request.agentPreset?.trim();
+    const preset = agentPreset?.trim();
     if (preset) options.agentPreset = preset;
     try {
       uiWorkspace.startSession(dshWorkspace.workspaceId, options);
@@ -235,13 +241,21 @@ export function apply(ctx: Record<string, any>): void {
     }
   };
 
+  /** Hand one concrete task to a new DeepSeek Harness session. */
+  const handToAgent = (request: HandoffRequest): Promise<void> =>
+    openAgentSession(request.workspace, request.prompt, request.agentPreset);
+
+  /** Hand all AI-visible tasks in Todo to one new DeepSeek Harness session. */
+  const handBatchToAgent = (request: BatchHandoffRequest): Promise<void> =>
+    openAgentSession(request.workspace, request.prompt, request.agentPreset);
+
   ctx.slots.inject('main', () =>
     ctx.slots.register(
       {
         name: 'main',
         key: 'task-tracker',
         locale: NS,
-        inject: () => ({ openBrowserTab, handToAgent }),
+        inject: () => ({ openBrowserTab, handToAgent, handBatchToAgent }),
       },
       TrackerPage,
     ),

@@ -17,6 +17,16 @@ import {
   statusLabel,
   type Status,
 } from './format';
+import {
+  BUILTIN_PRESETS,
+  DEFAULT_HANDOFF_PROMPT,
+  HANDOFF_PRESET_KEY,
+  HANDOFF_PROMPT_KEY,
+  initialHandoffTemplate,
+  readStoredSetting,
+  renderHandoffPrompt,
+  writeStoredSetting,
+} from './handoff';
 import { Markdown } from './Markdown';
 import { Icon, Lightbox } from './ui';
 
@@ -47,57 +57,6 @@ export interface TaskModalHandoff {
   /** Reason why the action is unavailable (null = the task can be handed over). */
   blockedReason: string | null;
   onHand: (input: { prompt: string; agentPreset?: string }) => Promise<void>;
-}
-
-export const DEFAULT_HANDOFF_PROMPT = `Начинай (workspace: {{workspace}}, задача: #{{taskId}}).
-Задача #{{taskId}} «{{title}}». Возьми именно её через claim_task(id={{taskId}}, workspace="{{workspace}}") и выполни по инструкциям трекера из AGENTS.md. Не переводи задачу в done — по завершении приложи результат и вызови submit_for_review.
-
-Если для выполнения не хватает данных, MCP-инструмента/скила, доступа или нужно решение человека (открытые вопросы или варианты без выбранного в описании/доках, тег needs-decision, продуктовый/дизайнерский/балансовый выбор) — ОБЯЗАТЕЛЬНО вызови block_task(id={{taskId}}, question="...") с одним конкретным вопросом и остановись. Не выбирай вариант сам, не делай молчаливых допущений, не задавай вопрос только в чате и не оставляй задачу in_progress. Перед submit_for_review убедись, что открытых вопросов не осталось.`;
-
-const LEGACY_HANDOFF_PROMPT_V1 = `Начинай (workspace: {{workspace}}, задача: #{{taskId}}).
-Задача #{{taskId}} «{{title}}». Возьми именно её через claim_task(id={{taskId}}, workspace="{{workspace}}") и выполни по инструкциям трекера из AGENTS.md. Не переводи задачу в done — по завершении приложи результат и вызови submit_for_review.`;
-
-const HANDOFF_PROMPT_KEY = 'tt-handoff-prompt-template';
-const HANDOFF_PRESET_KEY = 'tt-handoff-agent-preset';
-const BUILTIN_PRESETS = ['standard', 'chat', 'ptc', 'minimal', 'cordis'];
-
-function readStoredSetting(key: string): string | null {
-  try {
-    return localStorage.getItem(key);
-  } catch {
-    return null;
-  }
-}
-
-function writeStoredSetting(key: string, value: string): void {
-  try {
-    localStorage.setItem(key, value);
-  } catch {
-    // storage can be unavailable in sandboxed frames
-  }
-}
-
-function initialHandoffTemplate(): string {
-  const stored = readStoredSetting(HANDOFF_PROMPT_KEY);
-  if (!stored || stored === LEGACY_HANDOFF_PROMPT_V1) return DEFAULT_HANDOFF_PROMPT;
-  return stored;
-}
-
-/** Replace the supported {{placeholders}} in a handoff prompt template. */
-export function renderHandoffPrompt(
-  template: string,
-  vars: { workspaceId: string; workspaceName: string; taskId: number; title: string },
-): string {
-  const values: Record<string, string> = {
-    workspace: vars.workspaceId,
-    workspaceName: vars.workspaceName,
-    taskId: String(vars.taskId),
-    title: vars.title,
-  };
-  return template.replace(
-    /\{\{\s*(workspace|workspaceName|taskId|title)\s*\}\}/g,
-    (match, name: string) => values[name] ?? match,
-  );
 }
 
 export function TaskModal(props: TaskModalProps): ReactNode {

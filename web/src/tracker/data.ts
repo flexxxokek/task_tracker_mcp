@@ -55,6 +55,16 @@ export interface HandoffRequest {
 
 export type HandoffHandler = (request: HandoffRequest) => Promise<void>;
 
+/** Payload for handing every AI-visible task in Todo to one agent session. */
+export interface BatchHandoffRequest {
+  workspace: WorkspaceInfo;
+  tasks: TaskView[];
+  prompt: string;
+  agentPreset?: string;
+}
+
+export type BatchHandoffHandler = (request: BatchHandoffRequest) => Promise<void>;
+
 export class ApiError extends Error {
   readonly status: number;
   readonly code: string;

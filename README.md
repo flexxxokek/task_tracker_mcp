@@ -112,7 +112,7 @@ npm start
 | `npm run build`                   | Собирает `shared`, `server`, `web` и `dsh/task-tracker/client.js`                                   |
 | `npm start`                       | Сборка + запуск сервера (`node server/dist/index.js`)                                               |
 | `npm run dev`                     | Режим разработки: сервер (`tsx watch`) + Vite dev-server с прокси `/api`, `/events`, `/mcp` на 4317 |
-| `npm test`                        | Vitest: ядро, хранилище, workspace, HTTP API, реальный MCP-клиент, UI-сценарии (95 тестов)          |
+| `npm test`                        | Vitest: ядро, хранилище, workspace, HTTP API, реальный MCP-клиент, UI-сценарии (97 тестов)          |
 | `npm run typecheck`               | `tsc --noEmit` для `shared`, `server`, `web`                                                        |
 | `npm run lint`                    | ESLint (flat config, TypeScript + react-hooks)                                                      |
 | `npm run format` / `format:check` | Prettier                                                                                            |
@@ -158,6 +158,7 @@ tracker.config.json
 - **Автозапуск и остановка сервера**: Host-часть бандла при старте DeepSeek Harness проверяет `health` трекера; если сервер не запущен — выполняет `npm start` в корне трекера (сборка + запуск, лог пишется во временный файл ОС) и ждёт готовности, после чего подключаются MCP и страница. При выходе из DSH или выключении плагина запущенный им процесс останавливается. Если сервер уже был запущен до этого (например, вручную в терминале), бандл его не перезапускает и не выключает. Отключается через `config.autoStart: false` в строке `task-tracker` (`cordis.patch.yml`); URL берётся из `config.url` или из `HOST`/`PORT` в `tracker.config.json`.
 - **Кнопка «Открыть во вкладке браузера»**: открывает standalone-версию в штатной вкладке Browser правой панели DSH (в Desktop это Electron `<webview>`, в Web — iframe). Трекер отдаёт страницу без запрета фреймов (CSP `frame-ancestors` разрешает только loopback) и с CORS для loopback-origin'ов и `dsh-app://app`.
 - **Кнопка «Отдать агенту» в окне карточки**: доступна для задач в `todo` с `ai_allowed = true`, когда в workspace нет другой задачи в работе. Открывает диалог с настраиваемым шаблоном промпта (плейсхолдеры `{{workspace}}`, `{{workspaceName}}`, `{{taskId}}`, `{{title}}`), предпросмотром и необязательным id пресета агента (`standard`, `chat`, `ptc`, `minimal`, `cordis` или свой). По кнопке «Открыть сессию» находим (или при необходимости создаём) DSH workspace по папке `projectDir` трекера, вызываем `ctx.uiWorkspace.startSession(workspaceId, { prompt, whenDraftExists: 'replace', agentPreset? })` — DSH переключается на новую сессию в нужном workspace с промптом в поле ввода (промпт можно отредактировать и отправить вручную, токены до отправки не тратятся). Агент берёт именно эту задачу через `claim_task`. Шаблон и пресет запоминаются в `localStorage` страницы DSH; в обычном браузере кнопки нет (там остаётся «Копировать команду для агента»).
+- **Кнопка «Отдать все из Todo (N)» в панели фильтров (DSH)**: одна сессия DeepSeek Harness получает редактируемый промпт со списком всех доступных ИИ задач из Todo (в порядке `claim_next_task`: приоритет → `order` → `id`). Агент берёт их по очереди через `claim_task`, после каждой вызывает `submit_for_review`; если задача требует решения человека — `block_task` и переход к следующей; скрытые (`ai_allowed = false`) задачи не входят. Кнопка неактивна, если в Todo нет доступных ИИ задач или в workspace уже есть задача в работе. Шаблон (плейсхолдеры `{{workspace}}`, `{{workspaceName}}`, `{{count}}`, `{{tasks}}`), предпросмотр и пресет агента — в диалоге; в обычном браузере кнопки нет.
 
 Установка: **Plugins → Add plugin** → выбрать папку `dsh/task-tracker` этого репозитория и включить бандл. Подробности — в [dsh/task-tracker/README.md](dsh/task-tracker/README.md) и [docs/DETAIL.md](dsh/task-tracker/docs/DETAIL.md). Бандл объявляет `engines.dsh: ^0.3.0-rc.2` (проверено на DSH 0.3.0-rc.2).
 
@@ -282,7 +283,7 @@ godot_refs: [res://enemies/patrol.gd]
 ## Проверка
 
 ```bash
-npm test          # 95 тестов: ядро, права, видимость, парсинг, дубли,
+npm test          # 97 тестов: ядро, права, видимость, парсинг, дубли,
                   # хранилище/watcher, workspace (изоляция, история,
                   # MCP workspace, добавление/удаление, DSH-подсказки), HTTP API, реальный MCP-клиент,
                   # UI-сценарии доски/карточки/выбора workspace в happy-dom, autostart DSH

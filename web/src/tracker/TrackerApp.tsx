@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   TrackerClient,
+  type BatchHandoffHandler,
   type DshWorkspaceSuggestion,
   type HandoffHandler,
   type WorkspaceListResponse,
@@ -24,6 +25,8 @@ export interface TrackerAppProps {
   onChangeApiBase?: (base: string) => void;
   /** DSH integration: open a new harness session for a task in its workspace. */
   onHandToAgent?: HandoffHandler;
+  /** DSH integration: open a new harness session for every AI-visible Todo task. */
+  onHandBatchToAgent?: BatchHandoffHandler;
 }
 
 const AUTO_OPEN_KEY = 'tt-auto-open-last-workspace';
@@ -59,6 +62,7 @@ export function TrackerApp({
   onOpenInBrowser,
   onChangeApiBase,
   onHandToAgent,
+  onHandBatchToAgent,
 }: TrackerAppProps): ReactNode {
   const rootClient = useMemo(() => new TrackerClient(apiBase), [apiBase]);
   const [list, setList] = useState<WorkspaceListResponse | null>(null);
@@ -221,6 +225,7 @@ export function TrackerApp({
         onToggleTheme={onToggleTheme}
         onOpenInBrowser={onOpenInBrowser}
         onHandToAgent={onHandToAgent}
+        onHandBatchToAgent={onHandBatchToAgent}
         onSwitchWorkspace={handleSwitchWorkspace}
       />
     );

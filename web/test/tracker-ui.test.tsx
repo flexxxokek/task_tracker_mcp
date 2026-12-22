@@ -232,8 +232,22 @@ describe('TrackerApp UI (happy-dom)', () => {
     const running = await svc.createTaskHuman({ title: 'В работе', status: 'todo' });
     await svc.moveTaskHuman(running.id, { status: 'in_progress' });
     const onHandToAgent = vi.fn(async () => {});
-    render(<TrackerApp apiBase={server.url} onHandToAgent={onHandToAgent} />);
+    const onHandBatchToAgent = vi.fn(async () => {});
+    render(
+      <TrackerApp
+        apiBase={server.url}
+        onHandToAgent={onHandToAgent}
+        onHandBatchToAgent={onHandBatchToAgent}
+      />,
+    );
     await waitFor(() => expect(cardTitles()).toContain('Целевая'));
+
+    const batchBlocked = screen.getByRole('button', {
+      name: /Отдать все из Todo/,
+    }) as HTMLButtonElement;
+    expect(batchBlocked.textContent).toContain('(1)');
+    expect(batchBlocked.disabled).toBe(true);
+    expect(batchBlocked.title).toContain('В workspace уже есть задача в работе');
 
     fireEvent.click(cardTitleEls().find((el) => el.textContent === 'Целевая')!);
     await screen.findByRole('dialog');
@@ -252,6 +266,7 @@ describe('TrackerApp UI (happy-dom)', () => {
     expect(hiddenButton.disabled).toBe(true);
     expect(screen.getByText(/закрыта от ИИ/)).toBeTruthy();
     expect(onHandToAgent).not.toHaveBeenCalled();
+    expect(onHandBatchToAgent).not.toHaveBeenCalled();
   });
 
   it('shows no handoff action in the standalone web UI (no DSH integration)', async () => {
@@ -261,5 +276,86 @@ describe('TrackerApp UI (happy-dom)', () => {
     fireEvent.click(cardTitleEls().find((el) => el.textContent === 'Патрулирование врагов')!);
     await screen.findByRole('dialog');
     expect(screen.queryByRole('button', { name: /Отдать агенту/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Отдать все из Todo/ })).toBeNull();
+  });
+
+  it('hands all AI-visible Todo tasks to one agent session with an editable batch prompt', async () => {
+    await seed();
+    const svc = ctx.tracker.service;
+    await svc.createTaskHuman({ title: 'Скрытая в Todo', ai_allowed: false, status: 'todo' });
+    const critical = await svc.createTaskHuman({
+      title: 'Критичная в Todo',
+      priority: 'critical',
+      status: 'todo',
+      tags: ['ui'],
+    });
+    const calls: Array<Record<string, any>> = [];
+    const onHandBatchToAgent = vi.fn(async (request: Record<string, any>) => {
+      calls.push(request);
+    });
+    render(<TrackerApp apiBase={server.url} onHandBatchToAgent={onHandBatchToAgent} />);
+    await waitFor(() => expect(cardTitles()).toContain('Критичная в Todo'));
+
+    const batchButton = screen.getByRole('button', {
+      name: /Отдать все из Todo/,
+    }) as HTMLButtonElement;
+    expect(batchButton.textContent).toContain('(2)');
+    expect(batchButton.disabled).toBe(false);
+    fireEvent.click(batchButton);
+
+    await screen.findByRole('dialog', { name: 'Отдать агенту все задачи из Todo' });
+    const preview = screen.getByTestId('batch-handoff-preview');
+    expect(preview.textContent).toContain('Начинай (workspace: default)');
+    expect(preview.textContent).toContain('2 шт.');
+    expect(preview.textContent).toContain('claim_task');
+    expect(preview.textContent).toContain('block_task');
+    expect(preview.textContent).toContain('needs-decision');
+    const criticalIndex = preview.textContent!.indexOf(
+      `#${critical.id} [critical] «Критичная в Todo»`,
+    );
+    const patrolIndex = preview.textContent!.indexOf('#1 [high] «Патрулирование врагов»');
+    expect(criticalIndex).toBeGreaterThanOrEqual(0);
+    expect(patrolIndex).toBeGreaterThan(criticalIndex);
+    expect(preview.textContent).not.toContain('Скрытая в Todo');
+    expect(screen.getByTestId('batch-handoff-hidden-note').textContent).toContain('1');
+
+    fireEvent.change(screen.getByLabelText(/Шаблон промпта/), {
+      target: { value: 'Пакет {{workspace}} ({{count}}):\n{{tasks}}' },
+    });
+    expect(screen.getByTestId('batch-handoff-preview').textContent).toBe(
+      `Пакет default (2):\n1. #${critical.id} [critical] «Критичная в Todo»\n2. #1 [high] «Патрулирование врагов»`,
+    );
+    fireEvent.change(screen.getByLabelText('Пресет агента (необязательно)'), {
+      target: { value: 'chat' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /Открыть сессию/ }));
+    await waitFor(() => expect(onHandBatchToAgent).toHaveBeenCalledTimes(1));
+    expect(calls[0].prompt).toBe(
+      `Пакет default (2):\n1. #${critical.id} [critical] «Критичная в Todo»\n2. #1 [high] «Патрулирование врагов»`,
+    );
+    expect(calls[0].agentPreset).toBe('chat');
+    expect(calls[0].workspace.id).toBe('default');
+    expect(calls[0].tasks.map((t: any) => t.id)).toEqual([critical.id, 1]);
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog', { name: 'Отдать агенту все задачи из Todo' })).toBeNull(),
+    );
+  });
+
+  it('disables batch handoff when Todo has no tasks available to AI', async () => {
+    await ctx.tracker.service.createTaskHuman({
+      title: 'Скрытая в Todo',
+      ai_allowed: false,
+      status: 'todo',
+    });
+    const onHandBatchToAgent = vi.fn(async () => {});
+    render(<TrackerApp apiBase={server.url} onHandBatchToAgent={onHandBatchToAgent} />);
+    await waitFor(() => expect(cardTitles()).toContain('Скрытая в Todo'));
+    const batchButton = screen.getByRole('button', {
+      name: /Отдать все из Todo/,
+    }) as HTMLButtonElement;
+    expect(batchButton.disabled).toBe(true);
+    expect(batchButton.title).toContain('В Todo нет задач, доступных ИИ');
+    expect(batchButton.textContent).toContain('(0)');
+    expect(onHandBatchToAgent).not.toHaveBeenCalled();
   });
 });
