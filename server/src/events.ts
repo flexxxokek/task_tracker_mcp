@@ -1,6 +1,6 @@
 export type EventListener = (event: string, data: unknown) => void;
 
-/** In-process pub/sub bridging store/tools changes to SSE clients. */
+/** In-process pub/sub bridging store changes to SSE clients. */
 export class EventBus {
   private readonly listeners = new Set<EventListener>();
 

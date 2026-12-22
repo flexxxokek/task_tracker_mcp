@@ -14,7 +14,6 @@ describe('loadConfig', () => {
     const cfg = loadConfig({ rootDir: dir, env: {}, cwd: dir });
     expect(cfg.host).toBe('127.0.0.1');
     expect(cfg.port).toBe(4317);
-    expect(cfg.snapshotMaxAgeHours).toBe(30);
     expect(cfg.similarityThreshold).toBe(0.6);
     expect(cfg.itemsPrivateMode).toBe(false);
     expect(cfg.maxAttachmentBytes).toBe(10 * 1024 * 1024);
@@ -57,7 +56,6 @@ describe('loadConfig', () => {
         PROJECT_DIR: path.join(dir, 'from-env'),
         PORT: '6123',
         HOST: '127.0.0.1',
-        SNAPSHOT_MAX_AGE_HOURS: '12',
         SIMILARITY_THRESHOLD: '0.75',
         ITEMS_PRIVATE_MODE: 'true',
         MAX_ATTACHMENT_MB: '2',
@@ -69,7 +67,6 @@ describe('loadConfig', () => {
     expect(cfg.projectDir).toBe(path.join(dir, 'from-env'));
     expect(cfg.tasksDir).toBe(path.join(dir, 'from-env', 'tasks'));
     expect(cfg.port).toBe(6123);
-    expect(cfg.snapshotMaxAgeHours).toBe(12);
     expect(cfg.similarityThreshold).toBe(0.75);
     expect(cfg.itemsPrivateMode).toBe(true);
     expect(cfg.maxAttachmentBytes).toBe(2 * 1024 * 1024);

@@ -11,9 +11,6 @@ created_at: '2026-12-18T09:00:00.000Z'
 updated_at: '2026-12-18T09:00:00.000Z'
 order: 1000
 godot_refs: []
-tool_hints: {}
-tool_hint_note: ''
-recurring_key: null
 ---
 
 ## Описание

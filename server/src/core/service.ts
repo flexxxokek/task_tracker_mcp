@@ -10,16 +10,12 @@ import {
   agentCreateTaskSchema,
   agentSubmitForReviewSchema,
   answerTaskHumanSchema,
-  buildToolsBlock,
   bulkAiAllowedSchema,
-  compactToolHints,
   compareForClaim,
-  computeResolvedHints,
   createTaskHumanSchema,
   getTaskSchema,
   listTasksSchema,
   moveTaskHumanSchema,
-  normalizeToolHints,
   returnTaskHumanSchema,
   updateTaskHumanSchema,
   type Actor,
@@ -30,8 +26,6 @@ import {
   type JournalType,
   type TaskListResult,
   type TaskView,
-  type ToolsBlock,
-  type ToolsConfig,
 } from '@task-tracker/shared';
 import {
   addAttachmentFromBuffer,
@@ -45,16 +39,10 @@ import { formatZodError } from './frontmatter.js';
 import { TrackerError, taskNotFound, validationError } from '../errors.js';
 import type { Logger } from '../logger.js';
 import type { StoredTask, TaskData, TaskStore } from '../storage/store.js';
-import type {
-  SnapshotValidation,
-  ToolsOverview,
-  ToolsRegistry,
-} from '../storage/tools-registry.js';
 import { findSimilarTitles } from './similarity.js';
 
 export interface ServiceOptions {
   store: TaskStore;
-  toolsRegistry: ToolsRegistry;
   projectDir: string;
   tasksDir: string;
   similarityThreshold: number;
@@ -90,7 +78,6 @@ export interface ClaimResult {
   task?: TaskView;
   feedback?: JournalEntry[];
   answer?: JournalEntry[];
-  tools?: ToolsBlock;
 }
 
 function parseInput<S extends z.ZodType>(schema: S, input: unknown): z.output<S> {
@@ -110,7 +97,6 @@ function cloneData(task: TaskData): TaskData {
       ...task.frontmatter,
       tags: [...task.frontmatter.tags],
       godot_refs: [...task.frontmatter.godot_refs],
-      tool_hints: { ...task.frontmatter.tool_hints },
     },
     description: task.description,
     criteria: task.criteria.map((c) => ({ ...c })),
@@ -125,7 +111,6 @@ function cloneData(task: TaskData): TaskData {
 /** Core rules shared by the HTTP API (human) and the MCP adapter (agent). */
 export class TrackerService {
   readonly store: TaskStore;
-  readonly toolsRegistry: ToolsRegistry;
   readonly projectDir: string;
   readonly tasksDir: string;
   readonly similarityThreshold: number;
@@ -135,7 +120,6 @@ export class TrackerService {
 
   constructor(options: ServiceOptions) {
     this.store = options.store;
-    this.toolsRegistry = options.toolsRegistry;
     this.projectDir = options.projectDir;
     this.tasksDir = options.tasksDir;
     this.similarityThreshold = options.similarityThreshold;
@@ -187,12 +171,6 @@ export class TrackerService {
   buildTaskView(
     task: TaskData & { fileName: string; folder: 'items' | 'items-private' },
   ): TaskView {
-    const config = this.toolsRegistry.getConfig();
-    const hints = computeResolvedHints(config, {
-      tags: task.frontmatter.tags,
-      tool_hints: task.frontmatter.tool_hints,
-      tool_hint_note: task.frontmatter.tool_hint_note,
-    });
     const warnings: string[] = [];
     if (!task.frontmatter.ai_allowed && task.frontmatter.status === 'in_progress') {
       warnings.push(
@@ -211,14 +189,10 @@ export class TrackerService {
       updated_at: task.frontmatter.updated_at,
       order: task.frontmatter.order,
       godot_refs: [...task.frontmatter.godot_refs],
-      tool_hints: { ...task.frontmatter.tool_hints },
-      tool_hint_note: task.frontmatter.tool_hint_note,
-      recurring_key: task.frontmatter.recurring_key,
       description: task.description,
       criteria: task.criteria.map((c) => ({ ...c })),
       journal: task.journal.map((j) => ({ ...j })),
       attachments: listAttachments(this.tasksDir, task.frontmatter.id),
-      hints,
       fileName: task.fileName,
       folder: task.folder,
       warnings,
@@ -227,27 +201,6 @@ export class TrackerService {
 
   private viewUnlocked(id: number): TaskView {
     return this.buildTaskView(this.requireHumanUnlocked(id));
-  }
-
-  private buildToolsBlockFor(task: {
-    tags: string[];
-    tool_hints: TaskData['frontmatter']['tool_hints'];
-    tool_hint_note: string;
-  }): ToolsBlock {
-    const overview = this.toolsRegistry.getOverview();
-    return buildToolsBlock(
-      {
-        snapshot: overview.snapshot,
-        snapshotErrors: overview.snapshot_errors,
-        snapshotPresent: overview.snapshot_present,
-        stale: overview.snapshot_stale,
-        ageHours: overview.snapshot_age_hours,
-        maxAgeHours: overview.max_age_hours,
-        snapshotPath: overview.snapshot_path,
-      },
-      overview.config,
-      task,
-    );
   }
 
   // ── human operations (HTTP API / UI) ─────────────────────────────────────
@@ -298,9 +251,6 @@ export class TrackerService {
         ai_allowed: data.ai_allowed,
         created_by: 'human',
         godot_refs: data.godot_refs,
-        tool_hints: compactToolHints(normalizeToolHints(data.tool_hints)),
-        tool_hint_note: data.tool_hint_note,
-        recurring_key: null,
         now: this.nowIso(),
       });
       return this.buildTaskView(created);
@@ -319,10 +269,6 @@ export class TrackerService {
         if (data.tags !== undefined) fm.tags = data.tags;
         if (data.ai_allowed !== undefined) fm.ai_allowed = data.ai_allowed;
         if (data.godot_refs !== undefined) fm.godot_refs = data.godot_refs;
-        if (data.tool_hints !== undefined) {
-          fm.tool_hints = compactToolHints(normalizeToolHints(data.tool_hints));
-        }
-        if (data.tool_hint_note !== undefined) fm.tool_hint_note = data.tool_hint_note;
         if (data.criteria !== undefined) {
           next.criteria = data.criteria.map((c) => ({ text: c.text.trim(), checked: c.checked }));
         }
@@ -473,15 +419,6 @@ export class TrackerService {
     });
   }
 
-  async getToolsOverviewHuman(): Promise<ToolsOverview> {
-    await this.toolsRegistry.refresh();
-    return this.toolsRegistry.getOverview();
-  }
-
-  async setToolsConfigHuman(input: unknown): Promise<ToolsConfig> {
-    return this.toolsRegistry.saveConfig(input);
-  }
-
   // ── agent operations (MCP) ───────────────────────────────────────────────
 
   async agentListTasks(input: unknown): Promise<AgentListResult> {
@@ -548,9 +485,6 @@ export class TrackerService {
         ai_allowed: true,
         created_by: 'agent',
         godot_refs: data.godot_refs,
-        tool_hints: {},
-        tool_hint_note: '',
-        recurring_key: null,
         now: this.nowIso(),
       });
       return {
@@ -562,7 +496,6 @@ export class TrackerService {
   }
 
   async agentClaimNext(input: unknown): Promise<ClaimResult> {
-    await this.toolsRegistry.refresh();
     const data = parseInput(listTasksSchema.pick({ tag: true }), input ?? {}) as { tag?: string };
     return this.withState(async () => {
       const visible = this.store.listUnlocked().filter((t) => t.frontmatter.ai_allowed);
@@ -603,18 +536,12 @@ export class TrackerService {
     });
     const view = this.buildTaskView(updated);
     const feedback = view.journal.filter((j) => j.type === 'feedback' || j.type === 'answer');
-    const tools = this.buildToolsBlockFor({
-      tags: updated.frontmatter.tags,
-      tool_hints: updated.frontmatter.tool_hints,
-      tool_hint_note: updated.frontmatter.tool_hint_note,
-    });
     return {
       claimed: true,
       message: `Задача #${view.id} «${view.title}» взята в работу.`,
       task: view,
       feedback,
       answer: feedback,
-      tools,
     };
   }
 
@@ -623,7 +550,6 @@ export class TrackerService {
    * concrete card to the agent ("Начинай ... задача: #42").
    */
   async agentClaimTask(input: unknown): Promise<ClaimResult> {
-    await this.toolsRegistry.refresh();
     const data = parseInput(agentClaimTaskSchema, input);
     return this.withState(async () => {
       const target = this.visibleUnlocked(data.id);
@@ -817,22 +743,6 @@ export class TrackerService {
         message: 'Задача заблокирована и ждёт ответа человека.',
       };
     });
-  }
-
-  async agentGetToolsOverview(): Promise<ToolsOverview> {
-    await this.toolsRegistry.refresh();
-    return this.toolsRegistry.getOverview();
-  }
-
-  async agentValidateSnapshot(): Promise<SnapshotValidation & { path: string }> {
-    await this.toolsRegistry.refresh();
-    const result = await this.toolsRegistry.validateCurrentSnapshot();
-    return { ...result, path: this.toolsRegistry.getSnapshotPathDisplay() };
-  }
-
-  // Exposed for tests / diagnostics.
-  get expectedSnapshotPath(): string {
-    return this.toolsRegistry.snapshotPath;
   }
 
   logAgentCall(

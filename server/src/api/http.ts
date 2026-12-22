@@ -103,7 +103,7 @@ function bearerMatches(header: string | undefined, token: string): boolean {
 }
 
 /**
- * Register the task/tools/scheduler/SSE routes for one workspace behind
+ * Register the task/SSE routes for one workspace behind
  * `base` (`/api` for the legacy active-workspace routes or
  * `/api/workspaces/:wsId` for explicit workspace routes).
  */
@@ -258,30 +258,6 @@ function registerWorkspaceRoutes(
         'Content-Disposition': `inline; filename*=UTF-8''${encodeURIComponent(attachment.name)}`,
       },
     });
-  });
-
-  // ── tools registry ───────────────────────────────────────────────────────
-  app.get(`${base}/tools`, async (c) => {
-    const overview = await resolve(c).service.getToolsOverviewHuman();
-    return c.json(overview);
-  });
-
-  app.put(`${base}/tools/config`, async (c) => {
-    const runtime = resolve(c);
-    await runtime.service.setToolsConfigHuman(await readJson(c));
-    const overview = await runtime.service.getToolsOverviewHuman();
-    return c.json(overview);
-  });
-
-  // ── scheduler ────────────────────────────────────────────────────────────
-  app.get(`${base}/scheduler`, async (c) => {
-    return c.json(await resolve(c).scheduler.getStatus());
-  });
-
-  app.post(`${base}/scheduler/run`, async (c) => {
-    const runtime = resolve(c);
-    const created = await runtime.scheduler.checkOnce();
-    return c.json({ created, status: await runtime.scheduler.getStatus() });
   });
 
   // ── SSE ──────────────────────────────────────────────────────────────────

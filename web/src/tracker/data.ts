@@ -5,44 +5,8 @@ import type {
   MoveTaskHumanInput,
   TaskListResult,
   TaskView,
-  ToolsConfig,
-  ToolsSnapshot,
   UpdateTaskHumanInput,
 } from '@task-tracker/shared';
-
-export interface ToolsOverview {
-  snapshot: ToolsSnapshot | null;
-  snapshot_errors: string[];
-  snapshot_present: boolean;
-  snapshot_stale: boolean;
-  snapshot_age_hours: number | null;
-  snapshot_path: string;
-  max_age_hours: number;
-  config: ToolsConfig;
-  config_errors: string[];
-}
-
-export interface RecurringTemplateStatus {
-  key: string;
-  title: string;
-  every: 'daily' | 'weekly';
-  tags: string[];
-  priority: string;
-  ai_allowed: boolean;
-  enabled: boolean;
-  builtin: boolean;
-  open_task_id: number | null;
-  last_created_at: string | null;
-  due: boolean;
-}
-
-export interface SchedulerStatus {
-  running: boolean;
-  last_check_at: string | null;
-  next_check_at: string | null;
-  templates: RecurringTemplateStatus[];
-  errors: string[];
-}
 
 export interface WorkspaceCounts {
   inbox: number;
@@ -292,22 +256,6 @@ export class TrackerClient {
     }
     if (!response.ok) throw await parseError(response);
     return (await response.json()) as { attachment: Attachment; task: TaskView };
-  }
-
-  async getTools(): Promise<ToolsOverview> {
-    return this.request('GET', '/tools');
-  }
-
-  async saveToolsConfig(config: ToolsConfig): Promise<ToolsOverview> {
-    return this.request('PUT', '/tools/config', config);
-  }
-
-  async getScheduler(): Promise<SchedulerStatus> {
-    return this.request('GET', '/scheduler');
-  }
-
-  async runScheduler(): Promise<{ created: number[]; status: SchedulerStatus }> {
-    return this.request('POST', '/scheduler/run');
   }
 }
 

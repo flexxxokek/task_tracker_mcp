@@ -21,7 +21,7 @@ const WORKSPACE_PARAM = z
     'id workspace (см. list_workspaces). Если не указан — используется активный workspace, выбранный человеком в интерфейсе трекера',
   );
 
-const SERVER_INSTRUCTIONS = `Трекер задач проекта. Трекер может содержать несколько workspace (проектов): list_workspaces возвращает их список, пути проектов, активный workspace и историю недавних. Активный workspace выбирает человек в интерфейсе трекера; если параметр workspace не передан, инструменты работают с активным workspace. Если пользователь работает над конкретным проектом, передавай workspace=<id> в вызовы инструментов. Когда пользователь пишет «начинай» (возможно с указанием workspace и тега), вызывай claim_next_task с этими параметрами и работай только над полученной задачей. Если в команде указана конкретная задача (например «Начинай (workspace: game, задача: #42)»), вызывай claim_task с id=42. Ход работы фиксируй через add_note (указывая tools_used). Следуй блоку «Инструменты» из ответа claim_next_task или claim_task: если рекомендованного инструмента нет в сессии, вызови block_task, а не импровизируй. Перед завершением отметь критерии через check_criterion, прикрепи результат через attach и вызови submit_for_review с отчётом. Побочные находки заноси через create_task (только в Inbox), не выполняй их сам. Никогда не переводи задачу в done, не удаляй задачи и не меняй ai_allowed. Не читай и не редактируй папку tasks/ напрямую — только через инструменты трекера.`;
+const SERVER_INSTRUCTIONS = `Трекер задач проекта. Трекер может содержать несколько workspace (проектов): list_workspaces возвращает их список, пути проектов, активный workspace и историю недавних. Активный workspace выбирает человек в интерфейсе трекера; если параметр workspace не передан, инструменты работают с активным workspace. Если пользователь работает над конкретным проектом, передавай workspace=<id> в вызовы инструментов. Когда пользователь пишет «начинай» (возможно с указанием workspace и тега), вызывай claim_next_task с этими параметрами и работай только над полученной задачей. Если в команде указана конкретная задача (например «Начинай (workspace: game, задача: #42)»), вызывай claim_task с id=42. Ход работы фиксируй через add_note (указывая tools_used). Рекомендации по инструментам и скилам даются непосредственно в описании задачи; если нужного инструмента нет в сессии, вызови block_task, а не импровизируй. Перед завершением отметь критерии через check_criterion, прикрепи результат через attach и вызови submit_for_review с отчётом. Побочные находки заноси через create_task (только в Inbox), не выполняй их сам. Никогда не переводи задачу в done, не удаляй задачи и не меняй ai_allowed. Не читай и не редактируй папку tasks/ напрямую — только через инструменты трекера.`;
 
 /**
  * Create an MCP server instance with all tracker tools bound to the
@@ -113,7 +113,7 @@ export function createMcpServer(manager: WorkspaceManager, logger: Logger): McpS
     {
       title: 'Взять следующую задачу',
       description:
-        'Атомарно берёт следующую задачу из todo (только доступные ИИ, при необходимости с указанным тегом) по приоритету critical→low, затем по order, затем по id, переводит её в in_progress и возвращает полный контекст: описание, критерии, журнал, godot_refs, вложения, отдельный блок feedback/answer (если задача возвращалась) и блок «Инструменты» с рекомендациями и предупреждениями. Если задач нет или у агента уже есть задача в in_progress — возвращает понятное сообщение. workspace — id workspace; по умолчанию активный.',
+        'Атомарно берёт следующую задачу из todo (только доступные ИИ, при необходимости с указанным тегом) по приоритету critical→low, затем по order, затем по id, переводит её в in_progress и возвращает полный контекст: описание, критерии, журнал, godot_refs, вложения, отдельный блок feedback/answer (если задача возвращалась). Если задач нет или у агента уже есть задача в in_progress — возвращает понятное сообщение. workspace — id workspace; по умолчанию активный.',
       inputSchema: {
         workspace: WORKSPACE_PARAM,
         tag: z.string().min(1).optional().describe('Взять задачу только с этим тегом'),
@@ -130,7 +130,7 @@ export function createMcpServer(manager: WorkspaceManager, logger: Logger): McpS
     {
       title: 'Взять конкретную задачу',
       description:
-        'Берёт конкретную доступную ИИ задачу из todo по id (например, когда человек написал «Начинай (workspace: …, задача: #42)» или нажал «Отдать агенту» в карточке), переводит её в in_progress и возвращает тот же полный контекст, что и claim_next_task: описание, критерии, журнал, godot_refs, вложения, отдельные блоки feedback/answer и блок «Инструменты». Соблюдает правило «не более одной задачи в in_progress»; если задача не в todo, скрыта или уже есть другая задача в работе — возвращает понятное сообщение. workspace — id workspace; по умолчанию активный.',
+        'Берёт конкретную доступную ИИ задачу из todo по id (например, когда человек написал «Начинай (workspace: …, задача: #42)» или нажал «Отдать агенту» в карточке), переводит её в in_progress и возвращает тот же полный контекст, что и claim_next_task: описание, критерии, журнал, godot_refs, вложения, отдельный блок feedback/answer. Соблюдает правило «не более одной задачи в in_progress»; если задача не в todo, скрыта или уже есть другая задача в работе — возвращает понятное сообщение. workspace — id workspace; по умолчанию активный.',
       inputSchema: {
         workspace: WORKSPACE_PARAM,
         id: z.number().int().positive().describe('id конкретной задачи из todo'),
@@ -172,7 +172,7 @@ export function createMcpServer(manager: WorkspaceManager, logger: Logger): McpS
     {
       title: 'Полная карточка задачи',
       description:
-        'Полная карточка доступной задачи workspace: описание, критерии, журнал, godot_refs, вложения, подсказки по инструментам. Для скрытой или несуществующей задачи возвращает одинаковую ошибку «не найдена». workspace — id workspace; по умолчанию активный.',
+        'Полная карточка доступной задачи workspace: описание, критерии, журнал, godot_refs, вложения. Для скрытой или несуществующей задачи возвращает одинаковую ошибку «не найдена». workspace — id workspace; по умолчанию активный.',
       inputSchema: {
         workspace: WORKSPACE_PARAM,
         id: z.number().int().positive().describe('id задачи'),
@@ -311,38 +311,6 @@ export function createMcpServer(manager: WorkspaceManager, logger: Logger): McpS
       const { workspace, ...input } = args;
       return runTool('block_task', workspace, args.id, (rt) => rt.service.agentBlockTask(input));
     },
-  );
-
-  server.registerTool(
-    'get_tools_overview',
-    {
-      title: 'Обзор инструментов',
-      description:
-        'Возвращает снимок инструментов workspace (tools-snapshot.json в его tasks/), пометки человека (tools-config.yaml), возраст снимка и предупреждение, если снимок устарел или невалиден. Трекер не сканирует harness автоматически. workspace — id workspace; по умолчанию активный.',
-      inputSchema: {
-        workspace: WORKSPACE_PARAM,
-      },
-    },
-    async (args) =>
-      runTool('get_tools_overview', args.workspace, undefined, (rt) =>
-        rt.service.agentGetToolsOverview(),
-      ),
-  );
-
-  server.registerTool(
-    'validate_tools_snapshot',
-    {
-      title: 'Проверить снимок инструментов',
-      description:
-        'Проверяет файл tools-snapshot.json в tasks/ workspace по схеме и возвращает список ошибок (или valid: true). Вызывай после записи снимка и исправляй ошибки. Невалидный файл не заменяет предыдущий валидный снимок. workspace — id workspace; по умолчанию активный.',
-      inputSchema: {
-        workspace: WORKSPACE_PARAM,
-      },
-    },
-    async (args) =>
-      runTool('validate_tools_snapshot', args.workspace, undefined, (rt) =>
-        rt.service.agentValidateSnapshot(),
-      ),
   );
 
   return server;

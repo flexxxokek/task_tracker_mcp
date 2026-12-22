@@ -3,15 +3,13 @@ import {
   JOURNAL_TYPE_LABELS,
   PRIORITY_LABELS,
   STATUS_LABELS,
-  TOOL_MODE_LABELS,
   type JournalType,
   type Priority,
   type Status,
-  type ToolMode,
 } from '@task-tracker/shared';
 
-export { formatDateTime, JOURNAL_TYPE_LABELS, PRIORITY_LABELS, STATUS_LABELS, TOOL_MODE_LABELS };
-export type { JournalType, Priority, Status, ToolMode };
+export { formatDateTime, JOURNAL_TYPE_LABELS, PRIORITY_LABELS, STATUS_LABELS };
+export type { JournalType, Priority, Status };
 
 export const STATUSES: Status[] = ['inbox', 'todo', 'in_progress', 'review', 'blocked', 'done'];
 
@@ -31,7 +29,6 @@ export const STATUS_COLUMNS: Array<{
 ];
 
 export const PRIORITIES: Priority[] = ['critical', 'high', 'normal', 'low'];
-export const TOOL_MODES: ToolMode[] = ['recommend', 'neutral', 'avoid'];
 
 export function statusLabel(status: string): string {
   return STATUS_LABELS[status as Status] ?? status;
@@ -43,10 +40,6 @@ export function priorityLabel(priority: string): string {
 
 export function journalTypeLabel(type: string): string {
   return JOURNAL_TYPE_LABELS[type as JournalType] ?? type;
-}
-
-export function toolModeLabel(mode: string): string {
-  return TOOL_MODE_LABELS[mode as ToolMode] ?? mode;
 }
 
 export function relativeTime(iso: string, now = Date.now()): string {

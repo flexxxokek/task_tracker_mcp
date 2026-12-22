@@ -123,7 +123,6 @@ describe('tracker core rules', () => {
     expect(claimed.claimed).toBe(true);
     expect(claimed.task?.id).toBe(low.id);
     expect(claimed.task?.status).toBe('in_progress');
-    expect(claimed.tools?.text).toContain('## Инструменты');
     expect(claimed.feedback).toEqual([]);
 
     const again = await svc().agentClaimTask({ id: low.id });

@@ -29,7 +29,6 @@ export interface TrackerConfig {
   host: string;
   port: number;
   agentToken: string | null;
-  snapshotMaxAgeHours: number;
   similarityThreshold: number;
   maxAttachmentBytes: number;
   allowedOrigins: string[];
@@ -183,12 +182,6 @@ export function loadConfig(options: LoadConfigOptions = {}): TrackerConfig {
   if (!Number.isInteger(port) || port < 0 || port > 65535) {
     throw new ConfigError(`PORT вне диапазона: ${port}`);
   }
-  const snapshotMaxAgeHours = parseNumber(
-    pick('SNAPSHOT_MAX_AGE_HOURS')?.value ?? 30,
-    'SNAPSHOT_MAX_AGE_HOURS',
-  );
-  if (snapshotMaxAgeHours <= 0)
-    throw new ConfigError('SNAPSHOT_MAX_AGE_HOURS должен быть больше 0');
   const similarityThreshold = parseNumber(
     pick('SIMILARITY_THRESHOLD')?.value ?? 0.6,
     'SIMILARITY_THRESHOLD',
@@ -315,7 +308,6 @@ export function loadConfig(options: LoadConfigOptions = {}): TrackerConfig {
     host,
     port,
     agentToken,
-    snapshotMaxAgeHours,
     similarityThreshold,
     maxAttachmentBytes: Math.floor(maxAttachmentMb * 1024 * 1024),
     allowedOrigins,

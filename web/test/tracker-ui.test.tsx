@@ -11,28 +11,6 @@ import {
   type TestTracker,
 } from '../../server/test/helpers';
 
-const SNAPSHOT = {
-  schema_version: 1,
-  generated_at: new Date().toISOString(),
-  generated_by: 'vitest',
-  items: [
-    { name: 'godot-mcp', type: 'mcp', description: 'Сцены', status: 'available', tools: ['run'] },
-    { name: 'gdscript-style', type: 'skill', description: 'Стиль', status: 'available' },
-  ],
-};
-
-const CONFIG_YAML = `tools:
-  godot-mcp:
-    mode: recommend
-    note: Нужно для проверки
-  blender-pipeline:
-    mode: avoid
-    note: Нет в снимке
-tag_rules:
-  ui:
-    - godot-mcp
-`;
-
 describe('TrackerApp UI (happy-dom)', () => {
   let ctx: TestTracker;
   let server: RunningServer;
@@ -46,11 +24,6 @@ describe('TrackerApp UI (happy-dom)', () => {
     }
     vi.stubGlobal('ResizeObserver', ResizeObserverStub);
     ctx = await createTestTracker();
-    await fs.writeFile(
-      path.join(ctx.tasksDir, 'tools-snapshot.json'),
-      JSON.stringify(SNAPSHOT, null, 2),
-    );
-    await fs.writeFile(path.join(ctx.tasksDir, 'tools-config.yaml'), CONFIG_YAML);
     server = await listen(ctx.tracker);
   });
 
@@ -65,12 +38,10 @@ describe('TrackerApp UI (happy-dom)', () => {
     const svc = ctx.tracker.service;
     const patrol = await svc.createTaskHuman({
       title: 'Патрулирование врагов',
-      description: 'Враг ходит между точками',
+      description: 'Враг ходит между точками. Используй godot-mcp и проверь скриншотом.',
       priority: 'high',
       tags: ['gameplay'],
       criteria: ['ходит', 'разворачивается'],
-      tool_hints: { 'godot-mcp': { mode: 'recommend', required: true } },
-      tool_hint_note: 'Проверь скриншотом',
     });
     await svc.addJournalHuman(patrol.id, { type: 'comment', text: 'Комментарий человека' });
     await svc.createTaskHuman({ title: 'Только для меня', ai_allowed: false, status: 'inbox' });
@@ -155,11 +126,9 @@ describe('TrackerApp UI (happy-dom)', () => {
     const dialog = await screen.findByRole('dialog');
     expect(dialog.textContent).toContain('Враг ходит между точками');
     expect(dialog.textContent).toContain('Комментарий человека');
-    expect(dialog.textContent).toContain('Подсказки по инструментам');
-    expect(dialog.textContent).toContain('Проверь скриншотом');
-    // tool hints rows include snapshot tools and required checkbox for godot-mcp
-    expect(dialog.textContent).toContain('godot-mcp');
-    expect(dialog.textContent).toContain('blender-pipeline');
+    // tool/skill hints live directly in the task description (постановка задачи)
+    expect(dialog.textContent).toContain('Используй godot-mcp и проверь скриншотом.');
+    expect(dialog.textContent).not.toContain('Подсказки по инструментам');
 
     const titleInput = screen.getByLabelText('Заголовок задачи');
     fireEvent.change(titleInput, { target: { value: 'Патрулирование врагов v2' } });
@@ -182,26 +151,19 @@ describe('TrackerApp UI (happy-dom)', () => {
     });
   });
 
-  it('shows the tools registry page and saves config edits', async () => {
-    await seed();
-    render(<TrackerApp apiBase={server.url} />);
-    await waitFor(() => expect(cardTitles()).toContain('Патрулирование врагов'));
-    fireEvent.click(screen.getByRole('tab', { name: /Инструменты/ }));
-    await screen.findByText('Снимок инструментов');
-    expect(screen.getAllByText('godot-mcp').length).toBeGreaterThan(0);
-    expect(screen.getByText('Нет в снимке')).toBeTruthy();
-    expect(screen.getAllByText('blender-pipeline').length).toBeGreaterThan(0);
-    expect(screen.getByText('Повторяющиеся задачи')).toBeTruthy();
-    expect(screen.getAllByText(/Обновить снимок инструментов/).length).toBeGreaterThan(0);
+  it('has no tools registry tab and no automatic task generation', async () => {
+    const { tasks } = await ctx.tracker.service.listTasksHuman();
+    expect(tasks).toEqual([]);
+    const files = await fs.readdir(path.join(ctx.tasksDir, 'items'));
+    expect(files).toEqual([]);
+    const entries = await fs.readdir(ctx.tasksDir);
+    expect(entries).not.toContain('recurring.yaml');
+    expect(entries).not.toContain('tools-snapshot.json');
+    expect(entries).not.toContain('tools-config.yaml');
 
-    // set a mode for a snapshot tool that has no config yet
-    const styleModeSelect = screen.getByLabelText('Режим gdscript-style');
-    fireEvent.change(styleModeSelect, { target: { value: 'recommend' } });
-    fireEvent.click(screen.getAllByRole('button', { name: /Сохранить настройки/ })[0]);
-    await waitFor(async () => {
-      const overview = await ctx.tracker.service.getToolsOverviewHuman();
-      expect(overview.config.tools['gdscript-style']).toEqual({ mode: 'recommend', note: '' });
-    });
+    render(<TrackerApp apiBase={server.url} />);
+    await screen.findByText(/Показано 0 из 0/);
+    expect(screen.queryByRole('tab', { name: /Инструменты/ })).toBeNull();
   });
 
   it('shows hidden-file errors and the offline screen', async () => {

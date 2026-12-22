@@ -12,9 +12,6 @@ updated_at: '2026-12-18T11:00:00.000Z'
 order: 1000
 godot_refs:
   - res://ui/main_menu.tscn
-tool_hints: {}
-tool_hint_note: ''
-recurring_key: null
 ---
 
 ## Описание

@@ -1,18 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import type { TaskView, ToolsConfig, UpdateTaskHumanInput } from '@task-tracker/shared';
+import type { TaskView, UpdateTaskHumanInput } from '@task-tracker/shared';
 import { Board } from './Board';
-import {
-  ApiError,
-  TrackerClient,
-  type HandoffHandler,
-  type SchedulerStatus,
-  type ToolsOverview,
-  type WorkspaceInfo,
-} from './data';
+import { ApiError, TrackerClient, type HandoffHandler, type WorkspaceInfo } from './data';
 import type { Status } from './format';
 import { TRACKER_CSS } from './styles';
 import { TaskModal } from './TaskModal';
-import { ToolsPage } from './ToolsPage';
 import { Icon, ToastHost, type ToastItem } from './ui';
 import { WorkingPanel } from './WorkingPanel';
 
@@ -55,12 +47,9 @@ export function WorkspaceBoard({
   const [invalid, setInvalid] = useState<
     Array<{ fileName: string; folder: string; error: string }>
   >([]);
-  const [tools, setTools] = useState<ToolsOverview | null>(null);
-  const [scheduler, setScheduler] = useState<SchedulerStatus | null>(null);
   const [loading, setLoading] = useState(true);
   const [connectionError, setConnectionError] = useState<string | null>(null);
   const [live, setLive] = useState<LiveState>('connecting');
-  const [view, setView] = useState<'board' | 'tools'>('board');
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [selectedIds, setSelectedIds] = useState<Set<number>>(() => new Set());
   const [tagFilter, setTagFilter] = useState('');
@@ -121,35 +110,13 @@ export function WorkspaceBoard({
     }
   }, [client]);
 
-  const refreshTools = useCallback(async (): Promise<void> => {
-    try {
-      setTools(await client.getTools());
-    } catch {
-      // keep the previous overview; the connection banner covers outages
-    }
-  }, [client]);
-
-  const refreshScheduler = useCallback(async (): Promise<void> => {
-    try {
-      setScheduler(await client.getScheduler());
-    } catch {
-      // optional data
-    }
-  }, [client]);
-
   const bootstrap = useCallback(
     async (silent = false): Promise<void> => {
       if (!silent) setLoading(true);
       try {
-        const [taskResult, toolsResult, schedulerResult] = await Promise.all([
-          client.listTasks(),
-          client.getTools(),
-          client.getScheduler(),
-        ]);
+        const taskResult = await client.listTasks();
         setTasks(taskResult.tasks);
         setInvalid(taskResult.invalid);
-        setTools(toolsResult);
-        setScheduler(schedulerResult);
         setConnectionError(null);
       } catch (error) {
         setConnectionError(errorMessage(error));
@@ -174,8 +141,6 @@ export function WorkspaceBoard({
   useEffect(() => {
     setTasks([]);
     setInvalid([]);
-    setTools(null);
-    setScheduler(null);
     setSelectedId(null);
     setSelectedIds(new Set());
     void bootstrap();
@@ -198,23 +163,16 @@ export function WorkspaceBoard({
     const onReady = (): void => {
       setLive('on');
       void refreshTasks();
-      void refreshTools();
-      void refreshScheduler();
-    };
-    const onSnapshot = (): void => {
-      void refreshTools();
-      void refreshTasks();
     };
     source.addEventListener('ready', onReady);
     source.addEventListener('task.created', scheduleTasks);
     source.addEventListener('task.updated', scheduleTasks);
     source.addEventListener('task.deleted', scheduleTasks);
-    source.addEventListener('snapshot.updated', onSnapshot);
     return () => {
       window.clearTimeout(taskTimer);
       source.close();
     };
-  }, [client, refreshTasks, refreshTools, refreshScheduler]);
+  }, [client, refreshTasks]);
 
   // drop selections of tasks that disappeared
   useEffect(() => {
@@ -326,29 +284,6 @@ export function WorkspaceBoard({
       await client.uploadAttachment(id, file);
       await refreshTasks();
     }, 'Файл прикреплён');
-  };
-
-  const handleSaveToolsConfig = async (config: ToolsConfig): Promise<boolean> => {
-    return withToast(async () => {
-      const overview = await client.saveToolsConfig(config);
-      setTools(overview);
-    }, 'Пометки инструментов сохранены');
-  };
-
-  const handleRunScheduler = async (): Promise<void> => {
-    await withToast(async () => {
-      const result = await client.runScheduler();
-      setScheduler(result.status);
-      await refreshTasks();
-      if (result.created.length > 0) {
-        showToast(
-          `Создано задач: ${result.created.length} (#${result.created.join(', #')})`,
-          'success',
-        );
-      } else {
-        showToast('Новых задач не требуется', 'info');
-      }
-    });
   };
 
   const handleBulkAi = async (aiAllowed: boolean): Promise<void> => {
@@ -520,27 +455,6 @@ export function WorkspaceBoard({
           <span className="tt-workspace-switch-name">{workspace.name}</span>
           <Icon name="chevron" size={12} />
         </button>
-        <div className="tt-tabs" role="tablist">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={view === 'board'}
-            className={`tt-tab${view === 'board' ? ' tt-tab-active' : ''}`}
-            onClick={() => setView('board')}
-          >
-            Доска
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={view === 'tools'}
-            className={`tt-tab${view === 'tools' ? ' tt-tab-active' : ''}`}
-            onClick={() => setView('tools')}
-          >
-            <Icon name="wrench" size={13} />
-            Инструменты
-          </button>
-        </div>
         <div className="tt-topbar-actions">
           <span
             className={`tt-live ${live === 'on' ? 'tt-live-on' : live === 'off' ? 'tt-live-off' : ''}`}
@@ -587,61 +501,59 @@ export function WorkspaceBoard({
         </div>
       </div>
 
-      {view === 'board' && (
-        <div className="tt-filters">
-          <div className="tt-search">
-            <span className="tt-search-icon">
-              <Icon name="search" size={14} />
-            </span>
-            <input
-              className="tt-input"
-              placeholder="Поиск по задачам…"
-              value={search}
-              onChange={(event) => setSearch(event.target.value)}
-              aria-label="Поиск по задачам"
-            />
-          </div>
-          <select
-            className="tt-select"
-            value={tagFilter}
-            onChange={(event) => setTagFilter(event.target.value)}
-            aria-label="Фильтр по тегу"
-          >
-            <option value="">Все теги</option>
-            {allTags.map((tag) => (
-              <option key={tag} value={tag}>
-                {tag}
-              </option>
-            ))}
-          </select>
-          <select
-            className="tt-select"
-            value={aiFilter}
-            onChange={(event) => setAiFilter(event.target.value as 'all' | 'ai' | 'human')}
-            aria-label="Фильтр по доступу ИИ"
-          >
-            <option value="all">Все задачи</option>
-            <option value="ai">Только для ИИ</option>
-            <option value="human">Только для меня</option>
-          </select>
-          <button
-            type="button"
-            className="tt-btn tt-btn-sm"
-            onClick={() => {
-              panelToggledByUser.current = true;
-              setPanelOpen((v) => !v);
-            }}
-            title="Панель «Сейчас в работе»"
-          >
-            <Icon name="panel" size={14} />
-            {panelOpen ? 'Скрыть «Сейчас в работе»' : '«Сейчас в работе»'}
-          </button>
-          <span className="tt-filter-count">
-            Показано {filteredTasks.length} из {tasks.length}
-            {invalid.length > 0 ? ` · ошибок в файлах: ${invalid.length}` : ''}
+      <div className="tt-filters">
+        <div className="tt-search">
+          <span className="tt-search-icon">
+            <Icon name="search" size={14} />
           </span>
+          <input
+            className="tt-input"
+            placeholder="Поиск по задачам…"
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+            aria-label="Поиск по задачам"
+          />
         </div>
-      )}
+        <select
+          className="tt-select"
+          value={tagFilter}
+          onChange={(event) => setTagFilter(event.target.value)}
+          aria-label="Фильтр по тегу"
+        >
+          <option value="">Все теги</option>
+          {allTags.map((tag) => (
+            <option key={tag} value={tag}>
+              {tag}
+            </option>
+          ))}
+        </select>
+        <select
+          className="tt-select"
+          value={aiFilter}
+          onChange={(event) => setAiFilter(event.target.value as 'all' | 'ai' | 'human')}
+          aria-label="Фильтр по доступу ИИ"
+        >
+          <option value="all">Все задачи</option>
+          <option value="ai">Только для ИИ</option>
+          <option value="human">Только для меня</option>
+        </select>
+        <button
+          type="button"
+          className="tt-btn tt-btn-sm"
+          onClick={() => {
+            panelToggledByUser.current = true;
+            setPanelOpen((v) => !v);
+          }}
+          title="Панель «Сейчас в работе»"
+        >
+          <Icon name="panel" size={14} />
+          {panelOpen ? 'Скрыть «Сейчас в работе»' : '«Сейчас в работе»'}
+        </button>
+        <span className="tt-filter-count">
+          Показано {filteredTasks.length} из {tasks.length}
+          {invalid.length > 0 ? ` · ошибок в файлах: ${invalid.length}` : ''}
+        </span>
+      </div>
 
       {connectionError && tasks.length > 0 && (
         <div className="tt-banner tt-banner-warn" style={{ margin: '8px 16px 0' }}>
@@ -653,7 +565,7 @@ export function WorkspaceBoard({
       )}
 
       <div className="tt-workspace">
-        <div className="tt-board-view" style={{ display: view === 'board' ? 'flex' : 'none' }}>
+        <div className="tt-board-view" style={{ display: 'flex' }}>
           <div className="tt-main">
             {selectedIds.size > 0 && (
               <div
@@ -732,25 +644,12 @@ export function WorkspaceBoard({
             />
           )}
         </div>
-        <div className="tt-tools-view" style={{ display: view === 'tools' ? 'flex' : 'none' }}>
-          <ToolsPage
-            tools={tools}
-            scheduler={scheduler}
-            onSaveConfig={handleSaveToolsConfig}
-            onRunScheduler={handleRunScheduler}
-            onOpenTask={(id) => {
-              setView('board');
-              setSelectedId(id);
-            }}
-          />
-        </div>
       </div>
 
       {selectedTask && (
         <TaskModal
           key={selectedTask.id}
           task={selectedTask}
-          tools={tools}
           attachmentUrl={(taskId, name) => client.attachmentUrl(taskId, name)}
           onClose={() => setSelectedId(null)}
           onUpdate={handleUpdate}

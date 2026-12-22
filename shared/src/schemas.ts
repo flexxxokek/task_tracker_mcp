@@ -2,7 +2,6 @@ import { z } from 'zod';
 
 export const STATUSES = ['inbox', 'todo', 'in_progress', 'review', 'blocked', 'done'] as const;
 export const PRIORITIES = ['critical', 'high', 'normal', 'low'] as const;
-export const TOOL_MODES = ['recommend', 'neutral', 'avoid'] as const;
 export const JOURNAL_TYPES = [
   'note',
   'comment',
@@ -14,23 +13,15 @@ export const JOURNAL_TYPES = [
 ] as const;
 export const ACTORS = ['human', 'agent'] as const;
 export const HUMAN_JOURNAL_TYPES = ['comment', 'feedback', 'answer'] as const;
-export const SNAPSHOT_TYPES = ['mcp', 'skill'] as const;
-export const SNAPSHOT_STATUSES = ['available', 'unavailable'] as const;
-export const RECURRING_EVERY = ['daily', 'weekly'] as const;
 
 export type Status = (typeof STATUSES)[number];
 export type Priority = (typeof PRIORITIES)[number];
-export type ToolMode = (typeof TOOL_MODES)[number];
 export type JournalType = (typeof JOURNAL_TYPES)[number];
 export type Actor = (typeof ACTORS)[number];
 export type HumanJournalType = (typeof HUMAN_JOURNAL_TYPES)[number];
-export type SnapshotItemType = (typeof SNAPSHOT_TYPES)[number];
-export type SnapshotItemStatus = (typeof SNAPSHOT_STATUSES)[number];
-export type RecurringEvery = (typeof RECURRING_EVERY)[number];
 
 export const statusSchema = z.enum(STATUSES);
 export const prioritySchema = z.enum(PRIORITIES);
-export const toolModeSchema = z.enum(TOOL_MODES);
 export const journalTypeSchema = z.enum(JOURNAL_TYPES);
 export const actorSchema = z.enum(ACTORS);
 export const humanJournalTypeSchema = z.enum(HUMAN_JOURNAL_TYPES);
@@ -47,17 +38,6 @@ export const timestampSchema = z
   )
   .transform((date) => date.toISOString());
 
-/** A card-level tool hint: a bare mode or an object with an optional `required` flag. */
-export const toolHintEntrySchema = z.union([
-  toolModeSchema,
-  z.strictObject({
-    mode: toolModeSchema,
-    required: z.boolean().optional(),
-  }),
-]);
-
-export const toolHintsSchema = z.record(z.string().min(1), toolHintEntrySchema);
-
 export const taskFrontmatterSchema = z.object({
   id: z.number().int().positive(),
   title: z.string().trim().min(1, 'заголовок обязателен'),
@@ -70,9 +50,6 @@ export const taskFrontmatterSchema = z.object({
   updated_at: timestampSchema,
   order: z.number().finite().default(0),
   godot_refs: z.array(z.string()).default([]),
-  tool_hints: toolHintsSchema.default({}),
-  tool_hint_note: z.string().default(''),
-  recurring_key: z.string().nullable().default(null),
 });
 
 export const criterionSchema = z.object({
@@ -101,15 +78,6 @@ export const attachmentSchema = z.object({
   caption: z.string().optional(),
 });
 
-export const resolvedHintSchema = z.object({
-  name: z.string(),
-  mode: toolModeSchema,
-  required: z.boolean(),
-  note: z.string(),
-  /** Which layer supplied the effective mode. */
-  source: z.enum(['project', 'tag', 'card', 'default']),
-});
-
 export const taskViewSchema = z.object({
   id: z.number().int().positive(),
   title: z.string(),
@@ -122,14 +90,10 @@ export const taskViewSchema = z.object({
   updated_at: z.string(),
   order: z.number(),
   godot_refs: z.array(z.string()),
-  tool_hints: toolHintsSchema,
-  tool_hint_note: z.string(),
-  recurring_key: z.string().nullable(),
   description: z.string(),
   criteria: z.array(criterionSchema),
   journal: z.array(journalEntrySchema),
   attachments: z.array(attachmentSchema),
-  hints: z.array(resolvedHintSchema),
   fileName: z.string(),
   folder: z.enum(['items', 'items-private']),
   warnings: z.array(z.string()),
@@ -146,83 +110,6 @@ export const taskListResultSchema = z.object({
   invalid: z.array(invalidTaskFileSchema),
 });
 
-// ── Tools snapshot ──────────────────────────────────────────────────────────
-
-export const toolsSnapshotItemSchema = z.strictObject({
-  name: z.string().min(1),
-  type: z.enum(SNAPSHOT_TYPES),
-  description: z.string().default(''),
-  status: z.enum(SNAPSHOT_STATUSES).default('available'),
-  tools: z.array(z.string().min(1)).optional(),
-});
-
-export const toolsSnapshotSchema = z
-  .strictObject({
-    schema_version: z.literal(1),
-    generated_at: timestampSchema,
-    generated_by: z.string().min(1),
-    items: z.array(toolsSnapshotItemSchema),
-  })
-  .superRefine((snapshot, ctx) => {
-    const seen = new Set<string>();
-    snapshot.items.forEach((item, index) => {
-      if (seen.has(item.name)) {
-        ctx.addIssue({
-          code: 'custom',
-          path: ['items', index, 'name'],
-          message: `инструмент «${item.name}» указан повторно`,
-        });
-      }
-      seen.add(item.name);
-      if (item.tools !== undefined && item.type !== 'mcp') {
-        ctx.addIssue({
-          code: 'custom',
-          path: ['items', index, 'tools'],
-          message: `поле tools допустимо только для type: mcp (${item.name})`,
-        });
-      }
-    });
-  });
-
-export const toolsConfigToolSchema = z.object({
-  mode: toolModeSchema.default('neutral'),
-  note: z.string().default(''),
-});
-
-export const tagRuleValueSchema = z.union([
-  z.array(z.string().min(1)),
-  z.record(z.string().min(1), toolModeSchema),
-]);
-
-export const toolsConfigSchema = z.object({
-  tools: z.record(z.string().min(1), toolsConfigToolSchema).default({}),
-  tag_rules: z.record(z.string().min(1), tagRuleValueSchema).default({}),
-});
-
-// ── Recurring templates ─────────────────────────────────────────────────────
-
-export const recurringTemplateSchema = z.object({
-  key: z
-    .string()
-    .min(1)
-    .regex(
-      /^[A-Za-z0-9._-]+$/,
-      'ключ может содержать латиницу, цифры, точку, дефис и подчёркивание',
-    ),
-  title: z.string().min(1),
-  description: z.string().default(''),
-  every: z.enum(RECURRING_EVERY),
-  tags: z.array(z.string().min(1)).default([]),
-  priority: prioritySchema.default('normal'),
-  ai_allowed: z.boolean().default(true),
-  enabled: z.boolean().default(true),
-  criteria: z.array(z.string().min(1)).default([]),
-});
-
-export const recurringConfigSchema = z.object({
-  templates: z.array(recurringTemplateSchema).default([]),
-});
-
 // ── Human API inputs ────────────────────────────────────────────────────────
 
 export const createTaskHumanSchema = z.object({
@@ -234,8 +121,6 @@ export const createTaskHumanSchema = z.object({
   ai_allowed: z.boolean().default(true),
   criteria: z.array(z.string().min(1)).default([]),
   godot_refs: z.array(z.string()).default([]),
-  tool_hints: toolHintsSchema.default({}),
-  tool_hint_note: z.string().default(''),
 });
 
 export const updateTaskHumanSchema = z.object({
@@ -245,8 +130,6 @@ export const updateTaskHumanSchema = z.object({
   tags: z.array(z.string().min(1)).optional(),
   ai_allowed: z.boolean().optional(),
   godot_refs: z.array(z.string()).optional(),
-  tool_hints: toolHintsSchema.optional(),
-  tool_hint_note: z.string().optional(),
   criteria: z.array(criterionSchema).optional(),
   order: z.number().finite().optional(),
 });
@@ -330,22 +213,12 @@ export const getTaskSchema = z.object({
 });
 
 export type TaskFrontmatter = z.infer<typeof taskFrontmatterSchema>;
-export type ToolHintEntry = z.infer<typeof toolHintEntrySchema>;
-export type ToolHintsRaw = z.infer<typeof toolHintsSchema>;
 export type Criterion = z.infer<typeof criterionSchema>;
 export type JournalEntry = z.infer<typeof journalEntrySchema>;
 export type Attachment = z.infer<typeof attachmentSchema>;
-export type ResolvedHint = z.infer<typeof resolvedHintSchema>;
 export type TaskView = z.infer<typeof taskViewSchema>;
 export type InvalidTaskFile = z.infer<typeof invalidTaskFileSchema>;
 export type TaskListResult = z.infer<typeof taskListResultSchema>;
-export type ToolsSnapshotItem = z.infer<typeof toolsSnapshotItemSchema>;
-export type ToolsSnapshot = z.infer<typeof toolsSnapshotSchema>;
-export type ToolsConfigTool = z.infer<typeof toolsConfigToolSchema>;
-export type TagRuleValue = z.infer<typeof tagRuleValueSchema>;
-export type ToolsConfig = z.infer<typeof toolsConfigSchema>;
-export type RecurringTemplate = z.infer<typeof recurringTemplateSchema>;
-export type RecurringConfig = z.infer<typeof recurringConfigSchema>;
 export type CreateTaskHumanInput = z.infer<typeof createTaskHumanSchema>;
 export type UpdateTaskHumanInput = z.infer<typeof updateTaskHumanSchema>;
 export type MoveTaskHumanInput = z.infer<typeof moveTaskHumanSchema>;

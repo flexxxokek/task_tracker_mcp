@@ -260,9 +260,6 @@ export function serializeTaskFile(frontmatter: TaskFrontmatter, body: TaskFileBo
     updated_at: frontmatter.updated_at,
     order: frontmatter.order,
     godot_refs: frontmatter.godot_refs,
-    tool_hints: frontmatter.tool_hints,
-    tool_hint_note: frontmatter.tool_hint_note,
-    recurring_key: frontmatter.recurring_key,
   };
   const fm = matter.stringify('', data).trimEnd();
   const frontmatterBlock = fm.replace(/\n$/, '');

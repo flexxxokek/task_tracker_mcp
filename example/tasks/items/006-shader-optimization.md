@@ -12,9 +12,6 @@ updated_at: '2026-12-16T18:00:00.000Z'
 order: 1000
 godot_refs:
   - res://shaders/water.gdshader
-tool_hints: {}
-tool_hint_note: ''
-recurring_key: null
 ---
 
 ## Описание

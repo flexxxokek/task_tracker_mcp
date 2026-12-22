@@ -27,7 +27,6 @@ export async function createTestTracker(
   overrides: Partial<TrackerConfig> = {},
   options: {
     now?: () => Date;
-    schedulerEnabled?: boolean;
     workspaces?: TestWorkspaceOption[];
     /** Contents for the DSH workspace storage file (written before start). */
     dshWorkspacesStorage?: unknown;
@@ -84,7 +83,6 @@ export async function createTestTracker(
     host: '127.0.0.1',
     port: 0,
     agentToken: null,
-    snapshotMaxAgeHours: 30,
     similarityThreshold: 0.6,
     maxAttachmentBytes: 10 * 1024 * 1024,
     allowedOrigins: [],
@@ -103,7 +101,6 @@ export async function createTestTracker(
     config,
     logger: silentLogger,
     now: options.now,
-    schedulerEnabled: options.schedulerEnabled ?? false,
   });
   await tracker.start();
   return {

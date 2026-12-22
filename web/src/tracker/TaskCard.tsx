@@ -63,11 +63,6 @@ export function CardBody({ task }: { task: TaskView }): ReactNode {
             {task.attachments.length}
           </span>
         )}
-        {task.recurring_key && (
-          <span className="tt-meta-item" title={`Повторяющаяся задача: ${task.recurring_key}`}>
-            <Icon name="clock" size={12} />
-          </span>
-        )}
         {task.warnings.length > 0 && (
           <span className="tt-meta-item tt-warn-icon" title={task.warnings.join(' ')}>
             <Icon name="warning" size={12} />

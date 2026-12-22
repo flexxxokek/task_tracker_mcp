@@ -14,11 +14,6 @@ created_at: 2026-12-18T10:00:00Z
 updated_at: 2026-12-18T10:00:00Z
 order: 1000
 godot_refs: [res://enemies/patrol.gd]
-tool_hints:
-  godot-mcp: recommend
-  sculta: avoid
-tool_hint_note: Проверь результат скриншотом сцены.
-recurring_key: null
 ---
 
 ## Описание
@@ -45,8 +40,6 @@ describe('parseTaskFile', () => {
     expect(parsed.frontmatter.created_by).toBe('human');
     expect(parsed.frontmatter.created_at).toBe('2026-12-18T10:00:00.000Z');
     expect(parsed.frontmatter.godot_refs).toEqual(['res://enemies/patrol.gd']);
-    expect(parsed.frontmatter.tool_hints).toEqual({ 'godot-mcp': 'recommend', sculta: 'avoid' });
-    expect(parsed.frontmatter.recurring_key).toBeNull();
     expect(parsed.description).toBe('Свободный markdown.');
     expect(parsed.criteria).toEqual([
       { text: 'Враг ходит между двумя точками', checked: false },
@@ -77,7 +70,6 @@ updated_at: 2026-12-18T10:00:00Z
     expect(parsed.frontmatter.tags).toEqual([]);
     expect(parsed.frontmatter.ai_allowed).toBe(true);
     expect(parsed.frontmatter.order).toBe(0);
-    expect(parsed.frontmatter.tool_hints).toEqual({});
     expect(parsed.description).toBe('');
     expect(parsed.criteria).toEqual([]);
     expect(parsed.journal).toEqual([]);
@@ -218,23 +210,6 @@ describe('serializeTaskFile', () => {
     expect(second).toEqual(first);
     // stable serialization
     expect(serializeTaskFile(second.frontmatter, second)).toBe(text);
-  });
-
-  it('serializes object tool hints with required flag and reads them back', () => {
-    const parsed = parseTaskFile(SAMPLE);
-    const fm = {
-      ...parsed.frontmatter,
-      tool_hints: {
-        'godot-mcp': { mode: 'recommend' as const, required: true },
-        sculta: 'avoid' as const,
-      },
-    };
-    const text = serializeTaskFile(fm, parsed);
-    const again = parseTaskFile(text);
-    expect(again.frontmatter.tool_hints).toEqual({
-      'godot-mcp': { mode: 'recommend', required: true },
-      sculta: 'avoid',
-    });
   });
 
   it('writes journal meta for tools and attachments', () => {

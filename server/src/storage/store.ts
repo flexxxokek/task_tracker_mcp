@@ -10,7 +10,6 @@ import type {
   Priority,
   Status,
   TaskFrontmatter,
-  ToolHintsRaw,
 } from '@task-tracker/shared';
 import { TrackerError, taskNotFound } from '../errors.js';
 import { Mutex } from './mutex.js';
@@ -62,9 +61,6 @@ export interface NewTaskInput {
   ai_allowed: boolean;
   created_by: Actor;
   godot_refs: string[];
-  tool_hints: ToolHintsRaw;
-  tool_hint_note: string;
-  recurring_key: string | null;
   journal?: JournalEntry[];
   order?: number;
   now?: string;
@@ -281,9 +277,6 @@ export class TaskStore {
       updated_at: now,
       order,
       godot_refs: input.godot_refs,
-      tool_hints: input.tool_hints,
-      tool_hint_note: input.tool_hint_note,
-      recurring_key: input.recurring_key,
     };
     const folder = this.targetFolder(input.ai_allowed);
     const fileName = this.uniqueFileName(folder, taskFileName(id, input.title));

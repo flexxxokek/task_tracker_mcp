@@ -96,8 +96,6 @@ describe('HTTP API', () => {
         { text: 'first', checked: true },
         { text: 'second', checked: false },
       ],
-      tool_hints: { 'godot-mcp': { mode: 'recommend', required: true } },
-      tool_hint_note: 'Скриншот',
     });
     expect(patched.json.task.title).toBe('Обновлённая');
     expect(patched.json.task.criteria[0].checked).toBe(true);
@@ -264,26 +262,6 @@ describe('HTTP API', () => {
     );
   });
 
-  it('serves tools overview/config and scheduler status', async () => {
-    const tools = await api('GET', '/api/tools');
-    expect(tools.status).toBe(200);
-    expect(tools.json.snapshot).toBeNull();
-    expect(tools.json.config).toEqual({ tools: {}, tag_rules: {} });
-    const saved = await api('PUT', '/api/tools/config', {
-      tools: { 'godot-mcp': { mode: 'recommend', note: 'Нужно' } },
-      tag_rules: { ui: ['godot-mcp'] },
-    });
-    expect(saved.status).toBe(200);
-    expect(saved.json.config.tools['godot-mcp'].mode).toBe('recommend');
-    expect(saved.json.config.tag_rules.ui).toEqual(['godot-mcp']);
-    const scheduler = await api('GET', '/api/scheduler');
-    expect(scheduler.status).toBe(200);
-    expect(scheduler.json.running).toBe(false);
-    const run = await api('POST', '/api/scheduler/run');
-    expect(run.status).toBe(200);
-    expect(Array.isArray(run.json.created)).toBe(true);
-  });
-
   it('serves the built web UI and SPA fallback with safe headers', async () => {
     await fs.mkdir(path.join(ctx.config.webDistDir, 'assets'), { recursive: true });
     await fs.writeFile(
@@ -359,7 +337,7 @@ describe('MCP endpoint', () => {
     await ctx.cleanup();
   });
 
-  it('exposes all 13 tools with descriptions and schemas', async () => {
+  it('exposes all 11 tools with descriptions and schemas', async () => {
     const { tools } = await client.listTools();
     const names = tools.map((t) => t.name).sort();
     expect(names).toEqual(
@@ -372,11 +350,9 @@ describe('MCP endpoint', () => {
         'claim_task',
         'create_task',
         'get_task',
-        'get_tools_overview',
         'list_tasks',
         'list_workspaces',
         'submit_for_review',
-        'validate_tools_snapshot',
       ].sort(),
     );
     for (const tool of tools) {
@@ -407,13 +383,11 @@ describe('MCP endpoint', () => {
     const claim = jsonOf<{
       claimed: boolean;
       task: { id: number; status: string; criteria: unknown[] };
-      tools: { warnings: string[]; text: string };
       feedback: unknown[];
     }>(await call('claim_next_task', {}));
     expect(claim.claimed).toBe(true);
     expect(claim.task.id).toBe(taskId);
     expect(claim.task.status).toBe('in_progress');
-    expect(claim.tools.warnings.join(' ')).toContain('Снимок инструментов отсутствует');
     expect(claim.feedback).toEqual([]);
 
     const second = jsonOf<{ claimed: boolean; reason: string }>(await call('claim_next_task', {}));
@@ -556,13 +530,11 @@ describe('MCP endpoint', () => {
     const claimedA = jsonOf<{
       claimed: boolean;
       task: { id: number; status: string };
-      tools: { text: string };
       feedback: unknown[];
     }>(await call('claim_task', { id: aId }));
     expect(claimedA.claimed).toBe(true);
     expect(claimedA.task.id).toBe(aId);
     expect(claimedA.task.status).toBe('in_progress');
-    expect(claimedA.tools.text).toContain('## Инструменты');
     expect(claimedA.feedback).toEqual([]);
 
     // even the critical task cannot be taken while another task is in progress
@@ -602,37 +574,6 @@ describe('MCP endpoint', () => {
     expect(forced.task.created_by).toBe('agent');
   });
 
-  it('validates tools snapshot and reports warnings through MCP', async () => {
-    const snapshotPath = path.join(ctx.tasksDir, 'tools-snapshot.json');
-    const snapshot = {
-      schema_version: 1,
-      generated_at: new Date().toISOString(),
-      generated_by: 'deepseek-harness',
-      items: [{ name: 'godot-mcp', type: 'mcp', description: '', status: 'available' }],
-    };
-    await fs.writeFile(snapshotPath, JSON.stringify(snapshot));
-    const valid = jsonOf<{ valid: boolean }>(await call('validate_tools_snapshot', {}));
-    expect(valid.valid).toBe(true);
-    const overview = jsonOf<{ snapshot: { items: unknown[] }; snapshot_errors: string[] }>(
-      await call('get_tools_overview', {}),
-    );
-    expect(overview.snapshot.items).toHaveLength(1);
-    expect(overview.snapshot_errors).toEqual([]);
-
-    await fs.writeFile(snapshotPath, '{"schema_version": 1}');
-    const invalid = jsonOf<{ valid: boolean; errors: string[] }>(
-      await call('validate_tools_snapshot', {}),
-    );
-    expect(invalid.valid).toBe(false);
-    expect(invalid.errors.length).toBeGreaterThan(0);
-    const overview2 = jsonOf<{
-      snapshot: { items: unknown[] } | null;
-      snapshot_errors: string[];
-    }>(await call('get_tools_overview', {}));
-    expect(overview2.snapshot).not.toBeNull();
-    expect(overview2.snapshot_errors.length).toBeGreaterThan(0);
-  });
-
   it('supports an optional bearer token on /mcp only', async () => {
     await client.close();
     server.close();
@@ -664,6 +605,6 @@ describe('MCP endpoint', () => {
     // correct token works through the real MCP client
     client = await connectMcp(url(), 'super-secret');
     const { tools } = await client.listTools();
-    expect(tools).toHaveLength(13);
+    expect(tools).toHaveLength(11);
   });
 });

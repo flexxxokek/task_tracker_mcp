@@ -68,8 +68,6 @@ export interface WorkspaceManagerOptions {
   config: TrackerConfig;
   logger: Logger;
   now?: () => Date;
-  schedulerEnabled?: boolean;
-  schedulerIntervalMs?: number;
   /** Overrides config.dshWorkspacesFile (tests). */
   dshWorkspacesFile?: string;
 }
@@ -98,15 +96,13 @@ function emptyState(): StateData {
 
 /**
  * Registry of workspaces. Each workspace is an independent tracker (own
- * tasks/ dir, own tools registry, scheduler and event bus). The manager also
- * remembers the active workspace and the history of recently opened ones.
+ * tasks/ dir, own service and event bus). The manager also remembers the
+ * active workspace and the history of recently opened ones.
  */
 export class WorkspaceManager {
   readonly config: TrackerConfig;
   private readonly logger: Logger;
   private readonly now: () => Date;
-  private readonly schedulerEnabled: boolean;
-  private readonly schedulerIntervalMs: number | undefined;
   private readonly dshWorkspacesFile: string;
   private readonly runtimes = new Map<string, WorkspaceRuntime>();
   private readonly sources = new Map<string, 'config' | 'state'>();
@@ -119,8 +115,6 @@ export class WorkspaceManager {
     this.config = options.config;
     this.logger = options.logger;
     this.now = options.now ?? (() => new Date());
-    this.schedulerEnabled = options.schedulerEnabled !== false;
-    this.schedulerIntervalMs = options.schedulerIntervalMs;
     this.dshWorkspacesFile = options.dshWorkspacesFile ?? options.config.dshWorkspacesFile;
     this.activeId = options.config.defaultWorkspace;
   }
@@ -223,8 +217,6 @@ export class WorkspaceManager {
       config: this.config,
       logger: this.logger,
       now: this.now,
-      schedulerEnabled: this.schedulerEnabled,
-      schedulerIntervalMs: this.schedulerIntervalMs,
     };
   }
 

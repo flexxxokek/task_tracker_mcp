@@ -1,18 +1,11 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import {
   ACTOR_LABELS,
-  compactToolHints,
-  computeResolvedHints,
   formatBytes,
-  normalizeToolHints,
-  TOOL_MODES,
   type Criterion,
   type TaskView,
-  type ToolHintEntry,
-  type ToolMode,
   type UpdateTaskHumanInput,
 } from '@task-tracker/shared';
-import type { ToolsOverview } from './data';
 import {
   formatDate,
   journalTypeLabel,
@@ -22,8 +15,6 @@ import {
   priorityLabel,
   STATUSES,
   statusLabel,
-  toolModeLabel,
-  TOOL_MODE_LABELS,
   type Status,
 } from './format';
 import { Markdown } from './Markdown';
@@ -31,7 +22,6 @@ import { Icon, Lightbox } from './ui';
 
 export interface TaskModalProps {
   task: TaskView;
-  tools: ToolsOverview | null;
   attachmentUrl: (taskId: number, name: string) => string;
   onClose: () => void;
   onUpdate: (id: number, patch: UpdateTaskHumanInput) => Promise<boolean>;
@@ -99,46 +89,8 @@ export function renderHandoffPrompt(
   );
 }
 
-function hintMode(hints: Record<string, ToolHintEntry>, name: string): ToolMode | '' {
-  const entry = hints[name];
-  if (!entry) return '';
-  return typeof entry === 'string' ? entry : entry.mode;
-}
-
-function hintRequired(hints: Record<string, ToolHintEntry>, name: string): boolean {
-  const entry = hints[name];
-  return typeof entry === 'object' && entry !== null ? entry.required === true : false;
-}
-
-function withHintMode(
-  hints: Record<string, ToolHintEntry>,
-  name: string,
-  mode: ToolMode | '',
-): Record<string, ToolHintEntry> {
-  const next = { ...hints };
-  if (mode === '') {
-    delete next[name];
-    return next;
-  }
-  const required = mode === 'recommend' && hintRequired(hints, name);
-  next[name] = required ? { mode, required: true } : mode;
-  return next;
-}
-
-function withHintRequired(
-  hints: Record<string, ToolHintEntry>,
-  name: string,
-  required: boolean,
-): Record<string, ToolHintEntry> {
-  const mode = hintMode(hints, name);
-  if (mode === '' || mode !== 'recommend') return hints;
-  const next = { ...hints };
-  next[name] = required ? { mode, required: true } : mode;
-  return next;
-}
-
 export function TaskModal(props: TaskModalProps): ReactNode {
-  const { task, tools, attachmentUrl, onClose, handoff } = props;
+  const { task, attachmentUrl, onClose, handoff } = props;
 
   // ── drafts (reset only when another task is opened) ──────────────────────
   const [title, setTitle] = useState(task.title);
@@ -147,8 +99,6 @@ export function TaskModal(props: TaskModalProps): ReactNode {
   const [tagsInput, setTagsInput] = useState(task.tags.join(', '));
   const [refsInput, setRefsInput] = useState(task.godot_refs.join('\n'));
   const [criteria, setCriteria] = useState<Criterion[]>(task.criteria);
-  const [hints, setHints] = useState<Record<string, ToolHintEntry>>(task.tool_hints);
-  const [hintNote, setHintNote] = useState(task.tool_hint_note);
   const [newCriterion, setNewCriterion] = useState('');
   const [descriptionPreview, setDescriptionPreview] = useState<'edit' | 'preview'>('edit');
   const [saving, setSaving] = useState(false);
@@ -180,8 +130,6 @@ export function TaskModal(props: TaskModalProps): ReactNode {
     setTagsInput(task.tags.join(', '));
     setRefsInput(task.godot_refs.join('\n'));
     setCriteria(task.criteria);
-    setHints(task.tool_hints);
-    setHintNote(task.tool_hint_note);
     setDescriptionPreview('edit');
     setLocalError(null);
     setJournalText('');
@@ -202,9 +150,7 @@ export function TaskModal(props: TaskModalProps): ReactNode {
     description !== task.description ||
     priority !== task.priority ||
     tagsInput !== task.tags.join(', ') ||
-    refsInput !== task.godot_refs.join('\n') ||
-    JSON.stringify(hints) !== JSON.stringify(task.tool_hints) ||
-    hintNote !== task.tool_hint_note;
+    refsInput !== task.godot_refs.join('\n');
 
   const requestClose = (): void => {
     if (dirty && !window.confirm('Есть несохранённые изменения. Закрыть без сохранения?')) return;
@@ -262,44 +208,6 @@ export function TaskModal(props: TaskModalProps): ReactNode {
     }
   };
 
-  const snapshotNames = useMemo(
-    () => tools?.snapshot?.items.map((item) => item.name) ?? [],
-    [tools],
-  );
-  const toolNames = useMemo(() => {
-    const names = new Set<string>([
-      ...snapshotNames,
-      ...Object.keys(tools?.config.tools ?? {}),
-      ...Object.keys(task.tool_hints ?? {}),
-      ...Object.keys(hints ?? {}),
-    ]);
-    return [...names].sort((a, b) => a.localeCompare(b));
-  }, [snapshotNames, tools, task.tool_hints, hints]);
-  const snapshotByName = useMemo(() => {
-    const map = new Map<string, { type: string; status: string; description: string }>();
-    for (const item of tools?.snapshot?.items ?? []) {
-      map.set(item.name, {
-        type: item.type,
-        status: item.status,
-        description: item.description,
-      });
-    }
-    return map;
-  }, [tools]);
-  const resolvedHints = useMemo(() => {
-    const map = new Map<string, { mode: ToolMode; note: string; source: string }>();
-    const config = tools?.config ?? { tools: {}, tag_rules: {} };
-    const live = computeResolvedHints(config, {
-      tags: parseTagsInput(tagsInput),
-      tool_hints: hints,
-      tool_hint_note: hintNote,
-    });
-    for (const hint of live) {
-      map.set(hint.name, { mode: hint.mode, note: hint.note, source: hint.source });
-    }
-    return map;
-  }, [tools, tagsInput, hints, hintNote]);
-
   const lastQuestion = useMemo(() => {
     for (let i = task.journal.length - 1; i >= 0; i -= 1) {
       if (task.journal[i].type === 'question') return task.journal[i];
@@ -325,8 +233,6 @@ export function TaskModal(props: TaskModalProps): ReactNode {
         criteria: criteria
           .map((c) => ({ text: c.text.trim(), checked: c.checked }))
           .filter((c) => c.text !== ''),
-        tool_hints: compactToolHints(normalizeToolHints(hints)),
-        tool_hint_note: hintNote,
       });
       if (!ok) setLocalError('Не удалось сохранить изменения.');
     } finally {
@@ -593,7 +499,7 @@ export function TaskModal(props: TaskModalProps): ReactNode {
                 className="tt-textarea"
                 style={{ minHeight: 130 }}
                 value={description}
-                placeholder="Свободный markdown…"
+                placeholder="Постановка задачи в markdown: контекст, что сделать, рекомендации по инструментам и скилам, как проверить…"
                 onChange={(event) => setDescription(event.target.value)}
               />
             ) : (
@@ -758,98 +664,6 @@ export function TaskModal(props: TaskModalProps): ReactNode {
               </div>
             </div>
           )}
-
-          {/* tool hints */}
-          <div className="tt-section">
-            <div className="tt-section-title">
-              Подсказки по инструментам
-              {tools?.snapshot_stale && (
-                <span className="tt-pill tt-pill-stale">снимок устарел</span>
-              )}
-              {!tools?.snapshot && <span className="tt-pill">снимка нет</span>}
-            </div>
-            <div className="tt-small tt-muted">
-              Слои: проектные настройки → правила по тегам → эта карточка. Карточка перекрывает
-              остальные.
-            </div>
-            {toolNames.length === 0 && (
-              <div className="tt-small tt-muted">
-                Инструментов пока нет: снимок не заполнен, пометок нет.
-              </div>
-            )}
-            <div className="tt-hints">
-              {toolNames.map((name) => {
-                const mode = hintMode(hints, name);
-                const required = hintRequired(hints, name);
-                const snap = snapshotByName.get(name);
-                const projectTool = tools?.config.tools[name];
-                const resolved = resolvedHints.get(name);
-                const current = resolved ? resolved.mode : projectTool?.mode;
-                return (
-                  <div key={name} className="tt-hint-row">
-                    <div>
-                      <div className="tt-hint-name">{name}</div>
-                      <span className="tt-hint-sub">
-                        {snap
-                          ? `${snap.type === 'mcp' ? 'MCP' : 'скил'} · ${snap.status === 'available' ? 'доступен' : 'недоступен'}${snap.description ? ` · ${snap.description}` : ''}`
-                          : 'нет в снимке'}
-                      </span>
-                      {projectTool?.note && (
-                        <span className="tt-hint-sub">Заметка проекта: {projectTool.note}</span>
-                      )}
-                    </div>
-                    <div className="tt-hint-mode-cell">
-                      <select
-                        className="tt-select tt-input-sm"
-                        aria-label={`Режим для ${name}`}
-                        value={mode}
-                        onChange={(event) =>
-                          setHints(withHintMode(hints, name, event.target.value as ToolMode | ''))
-                        }
-                      >
-                        <option value="">
-                          по умолчанию{current ? ` (${toolModeLabel(current)})` : ''}
-                        </option>
-                        {TOOL_MODES.map((m) => (
-                          <option key={m} value={m}>
-                            {TOOL_MODE_LABELS[m]}
-                          </option>
-                        ))}
-                      </select>
-                      {mode === 'recommend' && (
-                        <label className="tt-hint-required">
-                          <input
-                            type="checkbox"
-                            checked={required}
-                            onChange={(event) =>
-                              setHints(withHintRequired(hints, name, event.target.checked))
-                            }
-                          />
-                          обязательно
-                        </label>
-                      )}
-                    </div>
-                    <div className="tt-hint-current">
-                      {resolved
-                        ? `Итог: ${toolModeLabel(resolved.mode)}${resolved.source === 'tag' ? ' (по тегу)' : resolved.source === 'project' ? ' (проект)' : resolved.source === 'card' ? ' (карточка)' : ''}`
-                        : 'Режим не задан'}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-            <div className="tt-field">
-              <label htmlFor="tt-hint-note">Заметка к задаче по инструментам</label>
-              <textarea
-                id="tt-hint-note"
-                className="tt-textarea"
-                style={{ minHeight: 54 }}
-                value={hintNote}
-                placeholder="Например: проверь результат скриншотом сцены."
-                onChange={(event) => setHintNote(event.target.value)}
-              />
-            </div>
-          </div>
 
           {/* attachments */}
           <div className="tt-section">

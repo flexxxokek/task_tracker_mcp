@@ -155,7 +155,7 @@ describe('workspaces', () => {
     await server!.close();
     server = undefined;
     await ctx!.tracker.stop();
-    const restarted = createTrackerApp({ config, logger: silentLogger, schedulerEnabled: false });
+    const restarted = createTrackerApp({ config, logger: silentLogger });
     await restarted.start();
     const server2 = await listen(restarted);
     try {
@@ -222,7 +222,7 @@ describe('workspaces', () => {
     try {
       const { tools } = await client.listTools();
       expect(tools.map((t) => t.name)).toContain('list_workspaces');
-      expect(tools).toHaveLength(13);
+      expect(tools).toHaveLength(11);
 
       const listWs = jsonOf<{
         active: string;
@@ -294,15 +294,6 @@ describe('workspaces', () => {
       );
       expect(afterOpen.tasks.map((t) => t.title)).toEqual(['Бета задача']);
       expect(afterOpen.tasks[0].status).toBe('in_progress');
-
-      // workspace-scoped get_tools_overview works for a non-active workspace
-      const toolsOverview = jsonOf<{ snapshot: null; max_age_hours: number }>(
-        await client.callTool({
-          name: 'get_tools_overview',
-          arguments: { workspace: 'alpha' },
-        }),
-      );
-      expect(toolsOverview.snapshot).toBeNull();
     } finally {
       await client.close();
     }
@@ -366,7 +357,7 @@ describe('workspaces', () => {
     await server!.close();
     server = undefined;
     await ctx!.tracker.stop();
-    const restarted = createTrackerApp({ config, logger: silentLogger, schedulerEnabled: false });
+    const restarted = createTrackerApp({ config, logger: silentLogger });
     await restarted.start();
     const server2 = await listen(restarted);
     try {
