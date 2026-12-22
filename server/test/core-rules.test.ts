@@ -352,14 +352,27 @@ describe('tracker core rules', () => {
     );
   });
 
-  it('human free drag moves any task and logs a status entry', async () => {
+  it('human free drag moves any task without cluttering the journal with status entries', async () => {
     const task = await svc().createTaskHuman({ title: 'Drag' });
+    await svc().addJournalHuman(task.id, { type: 'comment', text: 'Смысловая запись' });
+    const before = (await svc().getTaskHuman(task.id)).journal.length;
     const moved = await svc().moveTaskHuman(task.id, { status: 'review', order: 42 });
     expect(moved.status).toBe('review');
     expect(moved.order).toBe(42);
-    expect(moved.journal.at(-1)).toMatchObject({ type: 'status', actor: 'human' });
+    expect(moved.journal).toHaveLength(before);
+    expect(moved.journal.at(-1)).toMatchObject({ type: 'comment', text: 'Смысловая запись' });
+
+    // a series of consecutive moves does not add entries either
+    await svc().moveTaskHuman(task.id, { status: 'inbox' });
+    const backToReview = await svc().moveTaskHuman(task.id, { status: 'review' });
+    expect(backToReview.journal).toHaveLength(before);
+
     const done = await svc().moveTaskHuman(task.id, { status: 'done' });
     expect(done.status).toBe('done');
+    expect(done.journal).toHaveLength(before);
+    // human note after moves still goes to the journal
+    const noted = await svc().addJournalHuman(task.id, { type: 'comment', text: 'После' });
+    expect(noted.journal.at(-1)).toMatchObject({ type: 'comment', text: 'После' });
   });
 
   it('human journal accepts only comment/feedback/answer', async () => {

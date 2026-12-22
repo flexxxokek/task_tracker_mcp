@@ -286,8 +286,10 @@ export class TrackerService {
         const next = cloneData(task);
         const from = next.frontmatter.status;
         if (from !== data.status) {
+          // Manual moves on the board (drag or the status select) are UI/triage
+          // actions, not work history: keep the journal for meaningful records
+          // (notes, comments, feedback, answers, reports, questions).
           next.frontmatter.status = data.status;
-          next.journal.push(this.entry('human', 'status', `${from} → ${data.status}`));
         }
         if (data.order !== undefined) next.frontmatter.order = data.order;
         return next;
