@@ -269,6 +269,13 @@ export function WorkspaceBoard({
     }, 'Запись добавлена');
   };
 
+  const handleDeleteJournal = async (id: number, index: number): Promise<boolean> => {
+    return withToast(async () => {
+      await client.deleteJournalEntry(id, index);
+      await refreshTasks();
+    }, 'Запись журнала удалена');
+  };
+
   const handleAccept = async (id: number): Promise<boolean> => {
     return withToast(async () => {
       await client.acceptTask(id);
@@ -708,6 +715,7 @@ export function WorkspaceBoard({
           onMove={handleModalMove}
           onDelete={handleDelete}
           onJournal={handleJournal}
+          onDeleteJournal={handleDeleteJournal}
           onAccept={handleAccept}
           onReturn={handleReturn}
           onAnswer={handleAnswer}

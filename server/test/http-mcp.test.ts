@@ -109,6 +109,12 @@ describe('HTTP API', () => {
       text: 'Комментарий человека',
     });
     expect(journal.json.task.journal.at(-1)).toMatchObject({ type: 'comment', actor: 'human' });
+    const commentIndex = journal.json.task.journal.findIndex((e: any) => e.type === 'comment') + 1;
+    const deletedJournal = await api('DELETE', `/api/tasks/${id}/journal/${commentIndex}`);
+    expect(deletedJournal.status).toBe(200);
+    expect(deletedJournal.json.task.journal.some((e: any) => e.type === 'comment')).toBe(false);
+    expect((await api('DELETE', `/api/tasks/${id}/journal/99`)).status).toBe(400);
+    expect((await api('DELETE', `/api/tasks/${id}/journal/abc`)).status).toBe(400);
 
     await api('POST', `/api/tasks/${id}/move`, { status: 'blocked' });
     const answered = await api('POST', `/api/tasks/${id}/answer`, { answer: 'Так' });
@@ -337,11 +343,12 @@ describe('MCP endpoint', () => {
     await ctx.cleanup();
   });
 
-  it('exposes all 11 tools with descriptions and schemas', async () => {
+  it('exposes all 12 tools with descriptions and schemas', async () => {
     const { tools } = await client.listTools();
     const names = tools.map((t) => t.name).sort();
     expect(names).toEqual(
       [
+        'add_criterion',
         'add_note',
         'attach',
         'block_task',
@@ -437,6 +444,7 @@ describe('MCP endpoint', () => {
 
     const claim2 = jsonOf<{
       claimed: boolean;
+      reminder?: string;
       feedback: Array<{ type: string; text: string }>;
       task: { journal: Array<{ type: string; tools_used: string[] }> };
     }>(await call('claim_next_task', {}));
@@ -447,6 +455,27 @@ describe('MCP endpoint', () => {
     expect(
       claim2.task.journal.some((e) => e.type === 'note' && e.tools_used.includes('godot-mcp')),
     ).toBe(true);
+    expect(claim2.reminder).toContain('add_criterion');
+
+    const addedCriterion = jsonOf<{
+      ok: boolean;
+      added: boolean;
+      index: number;
+      criteria: Array<{ text: string; checked: boolean }>;
+    }>(await call('add_criterion', { id: taskId, text: 'Враг не застревает у края' }));
+    expect(addedCriterion.ok).toBe(true);
+    expect(addedCriterion.added).toBe(true);
+    expect(addedCriterion.index).toBe(3);
+    expect(addedCriterion.criteria.at(-1)).toEqual({
+      text: 'Враг не застревает у края',
+      checked: false,
+    });
+    const duplicateCriterion = jsonOf<{ added: boolean; index: number; criteria: unknown[] }>(
+      await call('add_criterion', { id: taskId, text: 'Враг не застревает у края' }),
+    );
+    expect(duplicateCriterion.added).toBe(false);
+    expect(duplicateCriterion.index).toBe(3);
+    expect(duplicateCriterion.criteria).toHaveLength(3);
 
     // block the task with a question; human answers
     const blocked = jsonOf<{ status: string }>(
@@ -605,6 +634,6 @@ describe('MCP endpoint', () => {
     // correct token works through the real MCP client
     client = await connectMcp(url(), 'super-secret');
     const { tools } = await client.listTools();
-    expect(tools).toHaveLength(11);
+    expect(tools).toHaveLength(12);
   });
 });

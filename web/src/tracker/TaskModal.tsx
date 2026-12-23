@@ -42,6 +42,7 @@ export interface TaskModalProps {
     type: 'comment' | 'feedback' | 'answer',
     text: string,
   ) => Promise<boolean>;
+  onDeleteJournal: (id: number, index: number) => Promise<boolean>;
   onAccept: (id: number) => Promise<boolean>;
   onReturn: (id: number, comment: string) => Promise<boolean>;
   onAnswer: (id: number, answer: string) => Promise<boolean>;
@@ -725,6 +726,32 @@ export function TaskModal(props: TaskModalProps): ReactNode {
                           ))}
                         </span>
                       )}
+                      {entry.actor === 'human' &&
+                        (entry.type === 'comment' ||
+                          entry.type === 'feedback' ||
+                          entry.type === 'answer') && (
+                          <button
+                            type="button"
+                            className="tt-journal-delete"
+                            title="Удалить запись журнала"
+                            aria-label={`Удалить запись журнала №${index + 1}`}
+                            disabled={busyAction !== null}
+                            onClick={() => {
+                              if (
+                                !window.confirm(
+                                  'Удалить запись журнала? Это действие нельзя отменить.',
+                                )
+                              ) {
+                                return;
+                              }
+                              void runAction(`journal-delete-${index}`, () =>
+                                props.onDeleteJournal(taskId, index + 1),
+                              );
+                            }}
+                          >
+                            <Icon name="trash" size={13} />
+                          </button>
+                        )}
                     </div>
                     {entry.text && (
                       <div className="tt-journal-text">
@@ -768,7 +795,9 @@ export function TaskModal(props: TaskModalProps): ReactNode {
                   <option value="feedback">Возврат на доработку</option>
                   <option value="answer">Ответ</option>
                 </select>
-                <span className="tt-small tt-muted">Запись в журнал (append-only)</span>
+                <span className="tt-small tt-muted">
+                  Запись в журнал; свои записи (комментарий, возврат, ответ) можно удалить
+                </span>
               </div>
               <textarea
                 className="tt-textarea"

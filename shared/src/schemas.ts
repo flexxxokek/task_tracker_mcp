@@ -185,6 +185,11 @@ export const agentAddNoteSchema = z.object({
   tools_used: z.array(z.string().min(1)).default([]),
 });
 
+export const agentAddCriterionSchema = z.object({
+  id: z.number().int().positive(),
+  text: z.string().trim().min(1, 'текст критерия обязателен'),
+});
+
 export const agentCheckCriterionSchema = z.object({
   id: z.number().int().positive(),
   index: z.number().int().positive(),

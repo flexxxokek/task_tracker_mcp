@@ -188,6 +188,18 @@ function registerWorkspaceRoutes(
     return c.json({ task });
   });
 
+  app.delete(`${base}/tasks/:id/journal/:index`, async (c) => {
+    const rawIndex = c.req.param('index');
+    if (!rawIndex || !/^\d+$/.test(rawIndex)) {
+      throw validationError('Некорректный номер записи журнала');
+    }
+    const task = await resolve(c).service.deleteJournalHuman(
+      parseId(c.req.param('id')),
+      Number(rawIndex),
+    );
+    return c.json({ task });
+  });
+
   app.post(`${base}/tasks/:id/accept`, async (c) => {
     const task = await resolve(c).service.acceptTaskHuman(parseId(c.req.param('id')));
     return c.json({ task });

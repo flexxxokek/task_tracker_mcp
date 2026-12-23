@@ -621,4 +621,66 @@ describe('tracker core rules', () => {
     expect(second.reminder).toContain('Задача помечена needs-decision');
     expect(second.reminder).toContain('block_task');
   });
+
+  it('human can delete only own comment/feedback/answer journal entries', async () => {
+    const task = await svc().createTaskHuman({ title: 'Возврат с комментарием' });
+    await svc().agentClaimNext({});
+    await svc().agentSubmitForReview({ id: task.id, summary: 'Отчёт' });
+    const returned = await svc().returnTaskHuman(task.id, { comment: 'Поправь край' });
+    const feedbackIndex = returned.journal.findIndex((e) => e.type === 'feedback') + 1;
+    expect(feedbackIndex).toBeGreaterThan(0);
+
+    // agent entries and status entries cannot be deleted by a human
+    await expect(svc().deleteJournalHuman(task.id, 1)).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    await expect(svc().deleteJournalHuman(task.id, 99)).rejects.toMatchObject({
+      code: 'VALIDATION_ERROR',
+    });
+    await expect(svc().deleteJournalHuman(task.id, 0)).rejects.toMatchObject({
+      code: 'VALIDATION_ERROR',
+    });
+
+    const deleted = await svc().deleteJournalHuman(task.id, feedbackIndex);
+    expect(deleted.journal.some((e) => e.type === 'feedback')).toBe(false);
+    expect(deleted.journal.some((e) => e.type === 'report')).toBe(true);
+    expect(deleted.journal.some((e) => e.type === 'status' && e.actor === 'agent')).toBe(true);
+
+    // next claim no longer highlights the deleted feedback
+    const claimed = await svc().agentClaimNext({});
+    expect(claimed.claimed).toBe(true);
+    expect(claimed.feedback).toEqual([]);
+    expect(claimed.reminder).not.toContain('возвращена на доработку');
+  });
+
+  it('agent can add criteria in_progress, idempotently, and is reminded when a task was returned', async () => {
+    const task = await svc().createTaskHuman({
+      title: 'Доработка',
+      criteria: ['Первый критерий'],
+    });
+    await svc().agentClaimNext({});
+    await svc().agentSubmitForReview({ id: task.id, summary: 'Готово' });
+    await svc().returnTaskHuman(task.id, { comment: 'Добавь проверку края' });
+    const claimed = await svc().agentClaimNext({});
+    expect(claimed.claimed).toBe(true);
+    expect(claimed.reminder).toContain('add_criterion');
+    expect(claimed.reminder).toContain('feedback');
+
+    const added = await svc().agentAddCriterion({ id: task.id, text: 'Проверка края' });
+    expect(added).toMatchObject({ ok: true, added: true, index: 2 });
+    expect(added.criteria).toEqual([
+      { text: 'Первый критерий', checked: false },
+      { text: 'Проверка края', checked: false },
+    ]);
+    const duplicate = await svc().agentAddCriterion({ id: task.id, text: '  Проверка края  ' });
+    expect(duplicate).toMatchObject({ ok: true, added: false, index: 2 });
+    expect(duplicate.criteria).toHaveLength(2);
+
+    const todo = await svc().createTaskHuman({ title: 'В Todo' });
+    await expect(svc().agentAddCriterion({ id: todo.id, text: 'Нельзя' })).rejects.toMatchObject({
+      code: 'INVALID_TRANSITION',
+    });
+    const hidden = await svc().createTaskHuman({ title: 'Скрытая', ai_allowed: false });
+    await expect(svc().agentAddCriterion({ id: hidden.id, text: 'x' })).rejects.toMatchObject({
+      code: 'NOT_FOUND',
+    });
+  });
 });

@@ -130,6 +130,19 @@ describe('TrackerApp UI (happy-dom)', () => {
     expect(dialog.textContent).toContain('Используй godot-mcp и проверь скриншотом.');
     expect(dialog.textContent).not.toContain('Подсказки по инструментам');
 
+    // human can delete their own journal entry (e.g. a mistaken comment)
+    const originalConfirm = window.confirm;
+    window.confirm = () => true;
+    fireEvent.click(screen.getByRole('button', { name: 'Удалить запись журнала №1' }));
+    await waitFor(async () => {
+      const view = await ctx.tracker.service.getTaskHuman(1);
+      expect(view.journal).toHaveLength(0);
+    });
+    await waitFor(() =>
+      expect(screen.getByRole('dialog').textContent).not.toContain('Комментарий человека'),
+    );
+    window.confirm = originalConfirm;
+
     const titleInput = screen.getByLabelText('Заголовок задачи');
     fireEvent.change(titleInput, { target: { value: 'Патрулирование врагов v2' } });
     fireEvent.click(screen.getAllByRole('button', { name: /Сохранить/ })[0]);
@@ -197,6 +210,7 @@ describe('TrackerApp UI (happy-dom)', () => {
     await screen.findByRole('dialog', { name: 'Отдать задачу агенту' });
     const preview = screen.getByTestId('handoff-preview');
     expect(preview.textContent).toContain('claim_task(id=1');
+    expect(preview.textContent).toContain('add_criterion(id=1');
     expect(preview.textContent).toContain('block_task(id=1');
     expect(preview.textContent).toContain('needs-decision');
     expect(preview.textContent).toContain('workspace: default');
@@ -308,6 +322,7 @@ describe('TrackerApp UI (happy-dom)', () => {
     expect(preview.textContent).toContain('Начинай (workspace: default)');
     expect(preview.textContent).toContain('2 шт.');
     expect(preview.textContent).toContain('claim_task');
+    expect(preview.textContent).toContain('add_criterion');
     expect(preview.textContent).toContain('block_task');
     expect(preview.textContent).toContain('needs-decision');
     const criticalIndex = preview.textContent!.indexOf(

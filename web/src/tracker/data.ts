@@ -224,6 +224,14 @@ export class TrackerClient {
     return result.task;
   }
 
+  async deleteJournalEntry(id: number, index: number): Promise<TaskView> {
+    const result = await this.request<{ task: TaskView }>(
+      'DELETE',
+      `/tasks/${id}/journal/${index}`,
+    );
+    return result.task;
+  }
+
   async acceptTask(id: number): Promise<TaskView> {
     const result = await this.request<{ task: TaskView }>('POST', `/tasks/${id}/accept`);
     return result.task;

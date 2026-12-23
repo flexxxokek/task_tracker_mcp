@@ -222,7 +222,7 @@ describe('workspaces', () => {
     try {
       const { tools } = await client.listTools();
       expect(tools.map((t) => t.name)).toContain('list_workspaces');
-      expect(tools).toHaveLength(11);
+      expect(tools).toHaveLength(12);
 
       const listWs = jsonOf<{
         active: string;

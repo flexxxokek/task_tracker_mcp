@@ -270,6 +270,9 @@ export const TRACKER_CSS = `
 .tt-journal-entry-answer { border-left: 3px solid var(--tt-success); background: color-mix(in srgb, var(--tt-success) 7%, var(--tt-surface)); }
 .tt-journal-entry-question { border-left: 3px solid var(--tt-danger); background: color-mix(in srgb, var(--tt-danger) 6%, var(--tt-surface)); }
 .tt-journal-head { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 11.5px; color: var(--tt-muted); margin-bottom: 4px; }
+.tt-journal-delete { margin-left: auto; border: none; background: transparent; color: var(--tt-muted); cursor: pointer; padding: 2px 4px; border-radius: 5px; display: inline-flex; align-items: center; }
+.tt-journal-delete:hover:not(:disabled) { color: var(--tt-danger); background: color-mix(in srgb, var(--tt-danger) 10%, transparent); }
+.tt-journal-delete:disabled { opacity: 0.45; cursor: default; }
 .tt-journal-type { border-radius: 5px; padding: 0 5px; background: var(--tt-surface-2); font-weight: 600; font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.03em; }
 .tt-journal-tools { display: inline-flex; align-items: center; gap: 4px; flex-wrap: wrap; }
 .tt-journal-tool { background: color-mix(in srgb, var(--tt-accent) 13%, transparent); color: var(--tt-accent); border-radius: 5px; padding: 0 5px; font-size: 10.5px; font-weight: 600; }

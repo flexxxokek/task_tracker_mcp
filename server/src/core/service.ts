@@ -2,6 +2,7 @@ import type { z } from 'zod';
 import fsp from 'node:fs/promises';
 import {
   addJournalHumanSchema,
+  agentAddCriterionSchema,
   agentAddNoteSchema,
   agentAttachSchema,
   agentBlockTaskSchema,
@@ -85,11 +86,14 @@ export interface ClaimResult {
 const BLOCK_TASK_REMINDER =
   'Если для продолжения не хватает данных, инструмента, доступа или требуется решение человека — открытые вопросы или варианты без выбранного в описании/доках, тег needs-decision, продуктовый/дизайнерский/балансовый выбор, противоречия в требованиях, нечем проверить критерий — ОБЯЗАТЕЛЬНО вызови block_task с одним конкретным вопросом и не продолжай работу над этой задачей. Не выбирай вариант сам, не делай молчаливых допущений, не задавай вопрос только в чате и не оставляй задачу in_progress. После block_task жди ответа человека (задача вернётся в todo с записью answer); если тебе поручена очередь задач — переходи к следующей задаче очереди.';
 
-function claimReminder(task: TaskView): string {
+function claimReminder(task: TaskView, feedback: JournalEntry[]): string {
+  const returned = feedback.some((entry) => entry.type === 'feedback')
+    ? 'Задача возвращена на доработку (есть feedback): если в комментарии возврата есть новые требования, которых ещё нет в критериях готовности, ОБЯЗАТЕЛЬНО добавь их через add_criterion до завершения работы (очень желательная практика), затем отмечай критерии через check_criterion. '
+    : '';
   const needsDecision = task.tags.includes('needs-decision')
     ? 'Задача помечена needs-decision: если в описании или журнале всё ещё нет принятого человеком решения, сначала вызови block_task и остановись. '
     : '';
-  return `${needsDecision}${BLOCK_TASK_REMINDER}`;
+  return `${returned}${needsDecision}${BLOCK_TASK_REMINDER}`;
 }
 
 function parseInput<S extends z.ZodType>(schema: S, input: unknown): z.output<S> {
@@ -369,6 +373,39 @@ export class TrackerService {
     });
   }
 
+  async deleteJournalHuman(id: number, index: number): Promise<TaskView> {
+    if (!Number.isInteger(index) || index < 1) {
+      throw validationError('Некорректный номер записи журнала');
+    }
+    return this.withState(async () => {
+      const updated = await this.store.updateUnlocked(id, (task) => {
+        const next = cloneData(task);
+        const idx = index - 1;
+        if (idx >= next.journal.length) {
+          throw new TrackerError(
+            'VALIDATION_ERROR',
+            `Записи журнала с номером ${index} не существует.`,
+            400,
+          );
+        }
+        const entry = next.journal[idx];
+        const humanOwned =
+          entry.actor === 'human' &&
+          (entry.type === 'comment' || entry.type === 'feedback' || entry.type === 'answer');
+        if (!humanOwned) {
+          throw new TrackerError(
+            'FORBIDDEN',
+            'Удалять можно только собственные записи журнала человека (comment, feedback, answer).',
+            403,
+          );
+        }
+        next.journal.splice(idx, 1);
+        return next;
+      });
+      return this.buildTaskView(updated);
+    });
+  }
+
   async acceptTaskHuman(id: number): Promise<TaskView> {
     return this.withState(async () => {
       const updated = await this.store.updateUnlocked(id, (task) => {
@@ -595,7 +632,7 @@ export class TrackerService {
       task: view,
       feedback,
       answer: feedback,
-      reminder: claimReminder(view),
+      reminder: claimReminder(view, feedback),
     };
   }
 
@@ -657,6 +694,45 @@ export class TrackerService {
         ok: true,
         task_id: data.id,
         entry: updated.journal[updated.journal.length - 1],
+      };
+    });
+  }
+
+  async agentAddCriterion(input: unknown): Promise<Record<string, unknown>> {
+    const data = parseInput(agentAddCriterionSchema, input);
+    return this.withState(async () => {
+      this.visibleUnlocked(data.id);
+      const text = data.text.trim();
+      let added = false;
+      let index = 0;
+      let resultCriteria: Criterion[] = [];
+      const updated = await this.store.updateUnlocked(data.id, (task) => {
+        const next = cloneData(task);
+        if (next.frontmatter.status !== 'in_progress') {
+          throw new TrackerError(
+            'INVALID_TRANSITION',
+            `Добавлять критерии готовности можно только задаче в работе (сейчас ${next.frontmatter.status}).`,
+            409,
+          );
+        }
+        const existing = next.criteria.findIndex((criterion) => criterion.text.trim() === text);
+        if (existing >= 0) {
+          index = existing + 1;
+        } else {
+          next.criteria.push({ text, checked: false });
+          added = true;
+          index = next.criteria.length;
+        }
+        resultCriteria = next.criteria.map((criterion) => ({ ...criterion }));
+        return next;
+      });
+      void updated;
+      return {
+        ok: true,
+        task_id: data.id,
+        added,
+        index,
+        criteria: resultCriteria,
       };
     });
   }
